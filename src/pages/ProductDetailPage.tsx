@@ -653,7 +653,9 @@ export const ProductDetailPage: React.FC = () => {
                   imageKey={currentSlide.imageKey}
                   alt={lang === 'vi' ? `${product.name_vi} — ${currentSlide.captionVi}` : `${product.name_en} — ${currentSlide.captionEn}`}
                   brandMark="top-left"
-                  className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+                  className={`w-full h-full object-cover transition-transform duration-300 ${
+                    currentSlide.imageClassName || 'group-hover:scale-[1.02]'
+                  }`}
                 />
                 <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 via-black/30 to-transparent px-3 py-2 flex items-end justify-between gap-2">
                   <p className="text-[11px] sm:text-xs text-white/95 font-medium truncate">
@@ -693,9 +695,13 @@ export const ProductDetailPage: React.FC = () => {
               {otherSlides.length > 0 && (
                 <div
                   className={
-                    otherSlides.length <= 4
-                      ? 'grid grid-cols-4 gap-2'
-                      : 'flex flex-nowrap gap-2 overflow-x-auto snap-x snap-mandatory no-scrollbar pb-0.5'
+                    otherSlides.length === 2
+                      ? 'grid grid-cols-2 gap-2'
+                      : otherSlides.length === 3
+                        ? 'grid grid-cols-3 gap-2'
+                        : otherSlides.length <= 4
+                          ? 'grid grid-cols-4 gap-2'
+                          : 'flex flex-nowrap gap-2 overflow-x-auto snap-x snap-mandatory no-scrollbar pb-0.5'
                   }
                 >
                   {otherSlides.map(({ slide, idx }) => (
@@ -711,7 +717,7 @@ export const ProductDetailPage: React.FC = () => {
                       <MediaImage
                         imageKey={slide.imageKey}
                         alt={lang === 'vi' ? slide.captionVi : slide.captionEn}
-                        className="w-full h-full object-cover"
+                        className={`w-full h-full object-cover ${slide.imageClassName || ''}`}
                       />
                     </button>
                   ))}
@@ -749,7 +755,11 @@ export const ProductDetailPage: React.FC = () => {
                         imageKey={currentSlide.imageKey}
                         alt={lang === 'vi' ? currentSlide.captionVi : currentSlide.captionEn}
                         brandMark="top-left"
-                        className="w-full h-full object-contain"
+                        className={`w-full h-full ${
+                          currentSlide.imageClassName
+                            ? `object-cover ${currentSlide.imageClassName}`
+                            : 'object-contain'
+                        }`}
                       />
                     </div>
                     <div className="flex items-center justify-between text-xs text-white/85">

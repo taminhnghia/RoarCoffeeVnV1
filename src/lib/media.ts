@@ -79,6 +79,18 @@ import roarBrandMixedNutsPouch from '../assets/images/roar_brand_mixed_nuts_pouc
 import roarBrandDriedFruitPouch from '../assets/images/roar_brand_dried_fruit_pouch_1796343810753.jpg';
 import roarBrandGranolaBitesBox from '../assets/images/roar_brand_granola_bites_box_1796343812365.jpg';
 import roarBrandCacaoPouch from '../assets/images/roar_brand_cacao_pouch_1796343813462.jpg';
+import roarCashewSaltedSkinOnBrand from '../assets/images/roar_cashew_salted_skin_on_brand_1796353956451.jpg';
+import roarCashewPlainShelledBrand from '../assets/images/roar_cashew_plain_shelled_brand_1796353958348.jpg';
+import roarMacadamiaKernelsBrand from '../assets/images/roar_macadamia_kernels_brand_1796353959009.jpg';
+import roarWalnutGoldenBrand from '../assets/images/roar_walnut_golden_brand_1796353961120.jpg';
+import roarWalnutRedBrand from '../assets/images/roar_walnut_red_brand_1796353964015.jpg';
+import roarWalnutMacadamiaOverhead from '../assets/images/roar_walnut_macadamia_overhead_1796353964112.jpg';
+import roarAlmondPlainBrand from '../assets/images/roar_almond_plain_brand_1796354596237.jpg';
+import roarAlmondButterInshellBrand from '../assets/images/roar_almond_butter_inshell_brand_1796354597811.jpg';
+import roarAlmondCloseupOverhead from '../assets/images/roar_almond_closeup_overhead_1796354598242.jpg';
+import roarPistachioInshellBrand from '../assets/images/roar_pistachio_inshell_brand_1796354601527.jpg';
+import roarPumpkinSeedsBrand from '../assets/images/roar_pumpkin_seeds_brand_1796354602704.jpg';
+import roarNutsTastingAngle from '../assets/images/roar_nuts_tasting_angle_1796354603215.jpg';
 
 export const OFFICIAL_LOGOS = {
   horizontal: '/assets/aistudio/ROAR_COFFEE_Logo_Ngang_1_Mau_e2b7f050.png',
@@ -168,6 +180,18 @@ export const MEDIA_ASSETS: Record<string, string> = {
   roar_brand_dried_fruit_pouch: roarBrandDriedFruitPouch,
   roar_brand_granola_bites_box: roarBrandGranolaBitesBox,
   roar_brand_cacao_pouch: roarBrandCacaoPouch,
+  roar_cashew_salted_skin_on_brand: roarCashewSaltedSkinOnBrand,
+  roar_cashew_plain_shelled_brand: roarCashewPlainShelledBrand,
+  roar_macadamia_kernels_brand: roarMacadamiaKernelsBrand,
+  roar_walnut_golden_brand: roarWalnutGoldenBrand,
+  roar_walnut_red_brand: roarWalnutRedBrand,
+  roar_walnut_macadamia_overhead: roarWalnutMacadamiaOverhead,
+  roar_almond_plain_brand: roarAlmondPlainBrand,
+  roar_almond_butter_inshell_brand: roarAlmondButterInshellBrand,
+  roar_almond_closeup_overhead: roarAlmondCloseupOverhead,
+  roar_pistachio_inshell_brand: roarPistachioInshellBrand,
+  roar_pumpkin_seeds_brand: roarPumpkinSeedsBrand,
+  roar_nuts_tasting_angle: roarNutsTastingAngle,
   '/assets/pepper/tieu-den-xay.svg': pepperGroundBlackJar,
   '/assets/pepper/tieu-den-so.svg': pepperHulledWhiteJar,
   '/assets/pepper/tieu-den-coi-xay.svg': pepperBlackGrinderJar,
@@ -196,8 +220,20 @@ export const BUILTIN_MEDIA_ITEMS: BuiltinMediaItem[] = [
   { key: 'product_dragon_roast', labelVi: 'ROAR Rồng Thăng Long — Rang Xay 500g', labelEn: 'ROAR Imperial Dragon Roast 500g', category: 'Sản phẩm', url: productDragonRoast },
   { key: 'product_instant_silver_gold', labelVi: 'Sản phẩm Hòa tan Silver & Gold', labelEn: 'Instant Silver & Gold Product', category: 'Sản phẩm', url: productInstantSilverGold },
   { key: 'product_green_coffee_beans', labelVi: 'Khay Cà phê Nhân xanh B2B', labelEn: 'Green Coffee Beans Trays', category: 'Sản phẩm', url: productGreenCoffeeBeans },
-  { key: 'roar_brand_cashew_pouch', labelVi: 'Túi Hạt Điều ROAR COFFEE® (Chính hãng có logo)', labelEn: 'ROAR COFFEE® Cashews Branded Pouch', category: 'Hạt & Cacao', url: roarBrandCashewPouch },
-  { key: 'roar_brand_macadamia_pouch', labelVi: 'Túi Mắc Ca ROAR COFFEE® (Chính hãng có logo)', labelEn: 'ROAR COFFEE® Macadamia Branded Pouch', category: 'Hạt & Cacao', url: roarBrandMacadamiaPouch },
+  { key: 'roar_cashew_salted_skin_on_brand', labelVi: 'Điều Rang Muối Vỏ Lụa ROAR COFFEE® (Chính hãng có logo)', labelEn: 'ROAR COFFEE® Salted Skin-on Cashews Pouch', category: 'Hạt & Cacao', url: roarCashewSaltedSkinOnBrand },
+  { key: 'roar_cashew_plain_shelled_brand', labelVi: 'Điều Nguyên Vị Tách Vỏ ROAR COFFEE® (Chính hãng có logo)', labelEn: 'ROAR COFFEE® Plain Shelled Cashews Pouch', category: 'Hạt & Cacao', url: roarCashewPlainShelledBrand },
+  { key: 'roar_macadamia_kernels_brand', labelVi: 'Nhân Mắc Ca Tách Vỏ 100% ROAR COFFEE® (Có logo)', labelEn: 'ROAR COFFEE® 100% Shelled Macadamia Kernels Pouch', category: 'Hạt & Cacao', url: roarMacadamiaKernelsBrand },
+  { key: 'roar_walnut_golden_brand', labelVi: 'Hạt Óc Chó Vàng ROAR COFFEE® (Nhân & Nguyên vỏ)', labelEn: 'ROAR COFFEE® Golden Walnuts Branded Pouch', category: 'Hạt & Cacao', url: roarWalnutGoldenBrand },
+  { key: 'roar_walnut_red_brand', labelVi: 'Hạt Óc Chó Đỏ Ruby ROAR COFFEE® (Nhân & Nguyên vỏ)', labelEn: 'ROAR COFFEE® Red Walnuts Ruby Reserve Pouch', category: 'Hạt & Cacao', url: roarWalnutRedBrand },
+  { key: 'roar_walnut_macadamia_overhead', labelVi: 'Showcase Flat-lay Óc Chó Vàng, Óc Chó Đỏ & Nhân Mắc Ca', labelEn: 'Overhead Showcase: Golden/Red Walnuts & Macadamia Kernels', category: 'Hạt & Cacao', url: roarWalnutMacadamiaOverhead },
+  { key: 'roar_almond_plain_brand', labelVi: 'Hạnh Nhân Sấy Mộc Tách Vỏ ROAR COFFEE® (Chính hãng có logo)', labelEn: 'ROAR COFFEE® Plain Shelled Almond Kernels Pouch', category: 'Hạt & Cacao', url: roarAlmondPlainBrand },
+  { key: 'roar_almond_butter_inshell_brand', labelVi: 'Hạnh Nhân Rang Bơ Còn Vỏ ROAR COFFEE® (Chính hãng có logo)', labelEn: 'ROAR COFFEE® Butter-Roasted In-shell Almonds Pouch', category: 'Hạt & Cacao', url: roarAlmondButterInshellBrand },
+  { key: 'roar_almond_closeup_overhead', labelVi: 'Góc Flat-lay Cận Cảnh Hạnh Nhân Tách Vỏ & Hạnh Nhân Rang Bơ', labelEn: 'Overhead Macro: Shelled & In-shell Butter-Roasted Almonds', category: 'Hạt & Cacao', url: roarAlmondCloseupOverhead },
+  { key: 'roar_pistachio_inshell_brand', labelVi: 'Hạt Dẻ Cười Còn Vỏ ROAR COFFEE® (Chính hãng có logo)', labelEn: 'ROAR COFFEE® Natural-Split In-shell Pistachios Pouch', category: 'Hạt & Cacao', url: roarPistachioInshellBrand },
+  { key: 'roar_pumpkin_seeds_brand', labelVi: 'Nhân Bí Xanh Sấy Mộc ROAR COFFEE® (Chính hãng có logo)', labelEn: 'ROAR COFFEE® Emerald Pumpkin Seed Kernels Pouch', category: 'Hạt & Cacao', url: roarPumpkinSeedsBrand },
+  { key: 'roar_nuts_tasting_angle', labelVi: 'Khay Thưởng Vị 5 Loại Hạt Dinh Dưỡng & Cà Phê Phin / Espresso', labelEn: 'ROAR Tasting Bar: 5-Nut Flight with Phin & Espresso', category: 'Hạt & Cacao', url: roarNutsTastingAngle },
+  { key: 'roar_brand_cashew_pouch', labelVi: 'Túi Hạt Điều ROAR COFFEE® (Góc Lifestyle)', labelEn: 'ROAR COFFEE® Cashews Branded Pouch (Lifestyle)', category: 'Hạt & Cacao', url: roarBrandCashewPouch },
+  { key: 'roar_brand_macadamia_pouch', labelVi: 'Túi Mắc Ca Nứt Vỏ ROAR COFFEE® (Chính hãng có logo)', labelEn: 'ROAR COFFEE® Cracked In-shell Macadamia Pouch', category: 'Hạt & Cacao', url: roarBrandMacadamiaPouch },
   { key: 'roar_brand_mixed_nuts_pouch', labelVi: 'Túi Hạt Hỗn Hợp & Hạt Dinh Dưỡng ROAR COFFEE® (Có logo)', labelEn: 'ROAR COFFEE® Mixed & Specialty Nuts Branded Pouch', category: 'Hạt & Cacao', url: roarBrandMixedNutsPouch },
   { key: 'roar_brand_dried_fruit_pouch', labelVi: 'Túi Trái Cây Sấy ROAR COFFEE® (Chính hãng có logo)', labelEn: 'ROAR COFFEE® Dried Fruit Branded Pouch', category: 'Hạt & Cacao', url: roarBrandDriedFruitPouch },
   { key: 'roar_brand_granola_bites_box', labelVi: 'Hộp & Túi Granola / Bánh Hạt ROAR COFFEE® (Có logo)', labelEn: 'ROAR COFFEE® Granola & Nut Bites Branded Box', category: 'Hạt & Cacao', url: roarBrandGranolaBitesBox },
@@ -302,6 +338,7 @@ export interface ProductGallerySlide {
   imageKey: string;
   captionVi: string;
   captionEn: string;
+  imageClassName?: string;
 }
 
 export type RawGalleryItem = string | Partial<ProductGallerySlide>;
@@ -547,51 +584,394 @@ export function getDefaultAdditionalGallerySlides(product: {
 
   if (product.category === 'nuts_snacks_cacao') {
     const slug = String(product.slug || '').toLowerCase();
-    const primaryKey = product.image_key;
-    let pool: ProductGallerySlide[] = [];
 
-    if (slug.includes('dieu')) {
-      pool = [
-        { imageKey: 'roar_brand_cashew_pouch', captionVi: 'Bao bì túi zip xanh rừng ép kim vàng chính hãng ROAR COFFEE®', captionEn: 'Authentic ROAR COFFEE® forest-green & gold-foil resealable pouch' },
-        { imageKey: slug.includes('vo-lua') ? 'nut_cashew_salted_skin_on' : 'nut_cashew_plain_kernels', captionVi: 'Cận cảnh nhân hạt điều tuyển chọn giòn bùi tự nhiên', captionEn: 'Macro detail of selected crisp cashew kernels' },
-        { imageKey: slug.includes('vo-lua') ? 'nut_cashew_plain_kernels' : 'nut_cashew_salted_skin_on', captionVi: 'So sánh dòng Điều vỏ lụa rang muối & Điều nguyên vị tách vỏ ROAR', captionEn: 'ROAR Salted Skin-on & Plain Cashew Kernels comparison' },
-        { imageKey: 'roar_brand_mixed_nuts_pouch', captionVi: 'Bộ sưu tập Hạt Dinh Dưỡng ROAR dùng kèm cà phê mỗi ngày', captionEn: 'ROAR Nut Collection curated for daily coffee rituals' },
-      ];
-    } else if (slug.includes('mac-ca')) {
-      pool = [
-        { imageKey: 'roar_brand_macadamia_pouch', captionVi: 'Túi khóa khí chắn sáng ROAR COFFEE® bảo toàn tinh dầu Omega mắc ca', captionEn: 'ROAR COFFEE® light-barrier pouch locking in fresh macadamia oils' },
-        { imageKey: 'nut_macadamia_inshell', captionVi: 'Cận cảnh Mắc ca nứt vỏ chuẩn Size 23–26 / 28–32 & nhân trắng ngà', captionEn: 'Macro detail of cracked in-shell macadamias & ivory kernels' },
-        { imageKey: 'roar_brand_mixed_nuts_pouch', captionVi: 'Kết hợp khay Hạt Dinh Dưỡng ROAR bên tách cà phê rang mộc', captionEn: 'Curated ROAR nut pairing tray alongside freshly roasted coffee' },
-        { imageKey: 'origin_central_highlands', captionVi: 'Tuyển chọn từ vùng đất đỏ bazan giàu dưỡng chất', captionEn: 'Sourced from nutrient-rich volcanic basalt highlands' },
-      ];
-    } else if (slug.includes('xoai') || slug.includes('nho')) {
-      pool = [
-        { imageKey: 'roar_brand_dried_fruit_pouch', captionVi: 'Túi Trái Cây Sấy ROAR COFFEE® — vị chua ngọt nhiệt đới cân bằng cà phê', captionEn: 'ROAR COFFEE® Dried Fruit pouch — tropical brightness for coffee pairing' },
-        { imageKey: 'snack_nut_granola', captionVi: 'Gợi ý phối Trái cây sấy cùng Granola & Hạt dinh dưỡng ROAR', captionEn: 'Serving inspiration with ROAR Granola & nutritious nuts' },
-        { imageKey: 'roar_brand_mixed_nuts_pouch', captionVi: 'Tạo Trail Mix năng lượng cùng Bộ sưu tập Hạt ROAR', captionEn: 'Build your own trail mix with ROAR Nuts' },
-      ];
-    } else if (slug.includes('granola') || slug.includes('banh-hat')) {
-      pool = [
-        { imageKey: 'roar_brand_granola_bites_box', captionVi: 'Hộp 10 gói × 20 g & Túi khóa zip chính hãng ROAR COFFEE®', captionEn: 'Authentic ROAR COFFEE® rigid box & resealable zip pouch' },
-        { imageKey: 'snack_nut_granola', captionVi: 'Cận cảnh kết cấu cụm Granola & Bánh hạt nướng giòn giàu hạt', captionEn: 'Macro texture of oven-baked nut-packed Granola & Snack Bites' },
-        { imageKey: 'roar_brand_dried_fruit_pouch', captionVi: 'Phối vị hoàn hảo cùng Trái cây sấy dẻo & Cà phê sáng ROAR', captionEn: 'Morning pairing with ROAR Dried Fruit & freshly brewed coffee' },
-      ];
-    } else if (slug.includes('cacao')) {
-      pool = [
-        { imageKey: 'roar_brand_cacao_pouch', captionVi: 'Túi Bột Cacao Nguyên Chất ROAR COFFEE® — chuẩn pha Cacao & Mocha', captionEn: 'ROAR COFFEE® Pure Cacao Powder pouch — barista & home standard' },
-        { imageKey: 'cacao_powder_roar', captionVi: 'Cận cảnh chất bột cacao siêu mịn sắc nâu đỏ trầm ấm tự nhiên', captionEn: 'Macro texture of velvety ultra-fine pure cacao powder' },
-        { imageKey: 'roar_brand_granola_bites_box', captionVi: 'Rắc mặt Cappuccino, Granola bowl hoặc phối Bánh hạt dinh dưỡng', captionEn: 'Ideal for Mocha, Cappuccino dusting, and Granola bowls' },
-      ];
-    } else {
-      pool = [
-        { imageKey: 'roar_brand_mixed_nuts_pouch', captionVi: 'Bao bì chính hãng ROAR COFFEE® khóa khí chắn sáng giữ trọn độ giòn', captionEn: 'Authentic ROAR COFFEE® airtight pouch locking in crisp freshness' },
-        { imageKey: 'nut_five_mix', captionVi: 'Cận cảnh tuyển chọn nhân hạt dinh dưỡng đồng đều chất lượng', captionEn: 'Macro detail of sorted nutritious kernels & seeds' },
-        { imageKey: 'roar_brand_cashew_pouch', captionVi: 'Phối khay tiếp khách cùng Điều rang muối & Mắc ca ROAR', captionEn: 'Hospitality tasting tray pairing with ROAR Cashews & Macadamias' },
-        { imageKey: 'roar_brand_granola_bites_box', captionVi: 'Gợi ý kết hợp Granola & Cà phê Phin giấy cho bữa sáng lành mạnh', captionEn: 'Clean breakfast pairing with ROAR Granola & Drip Bag Coffee' },
+    // 1. Điều rang muối vỏ lụa — 5 góc chụp hoàn toàn khác nhau, không trùng lặp
+    if (slug.includes('dieu-rang-muoi')) {
+      return [
+        {
+          imageKey: 'nut_cashew_salted_skin_on',
+          captionVi: 'Góc cận cảnh macro — Hạt điều còn nguyên vỏ lụa nâu cánh gián rang muối khô giòn rụm',
+          captionEn: 'Macro angle — Dry-roasted Vietnamese cashews with intact russet skin and fine sea salt',
+        },
+        {
+          imageKey: 'roar_brand_cashew_pouch',
+          captionVi: 'Góc chụp lifestyle — Túi zip hạt điều ROAR COFFEE® phục vụ bên tách cà phê nóng',
+          captionEn: 'Lifestyle angle — ROAR COFFEE® cashew pouch styled alongside freshly brewed coffee',
+        },
+        {
+          imageKey: 'roar_nuts_tasting_angle',
+          captionVi: 'Góc khay thưởng vị tại bàn — Kết hợp điều rang muối cùng cà phê Phin & Espresso ROAR',
+          captionEn: 'Tasting bar angle — Salted roasted cashews served beside Vietnamese Phin & Espresso',
+        },
+        {
+          imageKey: 'product_brewing_ritual',
+          captionVi: 'Gợi ý thưởng thức — Vị mặn dịu, bùi béo nâng tầm hậu vị cà phê Phin đậm chất Việt',
+          captionEn: 'Brewing pairing — Savory-sweet crunch crafted to elevate traditional Vietnamese Phin coffee',
+        },
       ];
     }
 
-    return pool.filter((slide) => slide.imageKey !== primaryKey);
+    // 2. Điều nguyên vị tách vỏ & Điều nhân bể nguyên vị — 5 góc chụp hoàn toàn khác nhau
+    if (slug.includes('dieu')) {
+      return [
+        {
+          imageKey: 'nut_cashew_plain_kernels',
+          captionVi: 'Góc cận cảnh macro — 100% nhân điều trắng sữa đã tách sạch vỏ lụa, không muối không dầu',
+          captionEn: 'Macro angle — 100% cleanly peeled unsalted pale-ivory cashew kernels',
+        },
+        {
+          imageKey: 'roar_brand_cashew_pouch',
+          captionVi: 'Góc chụp bao bì thực tế — Thiết kế túi zip kraft chống ẩm giữ độ giòn tự nhiên',
+          captionEn: 'Packaging angle — Resealable aroma-lock kraft pouch preserving natural freshness',
+        },
+        {
+          imageKey: 'roar_nuts_tasting_angle',
+          captionVi: 'Góc khay thưởng vị — Ăn liền thanh nhẹ bên ly cà phê Phin hoặc Espresso mỗi sáng',
+          captionEn: 'Tasting bar angle — Clean daily snacking alongside morning Phin or Espresso',
+        },
+        {
+          imageKey: 'nut_five_mix',
+          captionVi: 'Gợi ý phối món Eat Clean — Kết hợp nhân điều cùng hạnh nhân, óc chó, bí xanh & sữa hạt',
+          captionEn: 'Clean-eating pairing — Blend with almonds, walnuts, pumpkin seeds, or homemade nut milk',
+        },
+      ];
+    }
+
+    // 3. Hạnh nhân sấy mộc tách vỏ — 5 góc chụp hoàn toàn khác nhau, chuẩn hạnh nhân tách vỏ
+    if (slug.includes('hanh-nhan-say-moc')) {
+      return [
+        {
+          imageKey: 'roar_almond_closeup_overhead',
+          captionVi: 'Góc chụp từ trên xuống (Flat-lay) — Hạnh nhân sấy mộc tách vỏ & mặt cắt lõi trắng giòn đanh',
+          captionEn: 'Overhead flat-lay — Whole dry-roasted almond kernels with crisp ivory cross-sections',
+        },
+        {
+          imageKey: 'roar_nuts_tasting_angle',
+          captionVi: 'Góc bàn cà phê 3/4 — Hạnh nhân sấy mộc phục vụ trên khay thưởng vị bên Phin & Espresso',
+          captionEn: '3/4 cafe tasting angle — Roasted almonds served alongside Vietnamese Phin & Espresso',
+        },
+        {
+          imageKey: 'nut_five_mix',
+          captionVi: 'Gợi ý phối hạt — Trộn Trail Mix ăn liền giàu Vitamin E, Canxi & 6,3 g đạm thực vật',
+          captionEn: 'Trail-mix inspiration — Combine in clean nut blends rich in Vitamin E & plant protein',
+        },
+        {
+          imageKey: 'snack_nut_granola',
+          captionVi: 'Gợi ý bữa sáng — Dùng kèm Granola nướng giòn, sữa chua Hy Lạp hoặc xay sữa hạnh nhân',
+          captionEn: 'Breakfast pairing — Top baked granola bowls, yogurt, or blend silky almond milk',
+        },
+      ];
+    }
+
+    // 4. Hạnh nhân rang bơ còn vỏ — 5 góc chụp hoàn toàn khác nhau, chuẩn hạnh nhân vỏ mỏng rang bơ
+    if (slug.includes('hanh-nhan')) {
+      return [
+        {
+          imageKey: 'roar_almond_closeup_overhead',
+          captionVi: 'Góc chụp từ trên xuống — Hạnh nhân vỏ mỏng tách tay dễ dàng, lộ nhân rang bơ vàng óng',
+          captionEn: 'Overhead flat-lay — Paper-shell butter-roasted almonds finger-cracked open to glossy kernels',
+        },
+        {
+          imageKey: 'roar_almond_plain_brand',
+          captionVi: 'Góc xem chất nhân bên trong — Nhân hạnh nhân California mẩy hạt, giòn thơm tự nhiên',
+          captionEn: 'Inside kernel quality — Plump golden-roasted almond kernels nestled inside paper shells',
+        },
+        {
+          imageKey: 'roar_nuts_tasting_angle',
+          captionVi: 'Góc bàn cà phê 3/4 — Nhâm nhi hạnh nhân rang bơ thơm dịu cùng cà phê sữa đá & Espresso',
+          captionEn: '3/4 cafe angle — Fragrant butter-roasted almonds paired with iced milk coffee & Espresso',
+        },
+        {
+          imageKey: 'product_brewing_ritual',
+          captionVi: 'Gợi ý thưởng thức — Hương bơ dịu nhẹ hòa quyện hoàn hảo cùng cà phê Phin đậm đà',
+          captionEn: 'Brewing ritual — Warm buttered aroma complementing deep-roasted Vietnamese Phin coffee',
+        },
+      ];
+    }
+
+    // 5. Nhân mắc ca tách vỏ (Size 23-26 & Size 28-32) — 5 góc chụp hoàn toàn khác nhau
+    if (slug.includes('nhan-mac-ca')) {
+      return [
+        {
+          imageKey: 'roar_walnut_macadamia_overhead',
+          captionVi: 'Góc chụp từ trên xuống (Flat-lay) — 100% nhân mắc ca tách vỏ trắng ngà bên tách Espresso nóng',
+          captionEn: 'Overhead flat-lay — 100% shelled creamy-ivory macadamia kernels beside hot Espresso',
+        },
+        {
+          imageKey: 'nut_macadamia_inshell',
+          captionVi: 'Góc nguồn hạt trước khi tách vỏ — Quả mắc ca tuyển chọn chuẩn size từ cao nguyên Tây Nguyên',
+          captionEn: 'Source lot view — Size-graded Central Highlands macadamias prior to precision shelling',
+        },
+        {
+          imageKey: 'roar_nuts_tasting_angle',
+          captionVi: 'Góc bàn thưởng vị 3/4 — Khay nhân mắc ca bơ kem phục vụ tiếp khách VIP cùng Phin & Espresso',
+          captionEn: '3/4 tasting bar angle — Creamy macadamia kernels served for VIP coffee hospitality',
+        },
+        {
+          imageKey: 'origin_central_highlands',
+          captionVi: 'Vùng nguyên liệu — Mắc ca trồng trên đất đỏ bazan giàu dưỡng chất tại Tây Nguyên',
+          captionEn: 'Terroir origin — Grown in Vietnam’s fertile volcanic basalt Central Highlands',
+        },
+      ];
+    }
+
+    // 6. Mắc ca nứt vỏ (Size 23-26 & Size 28-32) — 5 góc chụp hoàn toàn khác nhau
+    if (slug.includes('mac-ca')) {
+      return [
+        {
+          imageKey: 'nut_macadamia_inshell',
+          captionVi: 'Góc cận cảnh vỏ nứt — Rãnh cưa chính xác dễ tách bằng tay, nhân trắng ngà tròn đầy bên trong',
+          captionEn: 'Macro angle — Precision cracked macadamia shells cradling plump ivory kernels',
+        },
+        {
+          imageKey: 'roar_macadamia_kernels_brand',
+          captionVi: 'Góc chất nhân sau khi tách vỏ — Viên nhân trắng kem giòn xốp giàu Omega-9 tự nhiên',
+          captionEn: 'Shelled kernel quality — Smooth buttery ivory kernels revealed once cracked open',
+        },
+        {
+          imageKey: 'roar_walnut_macadamia_overhead',
+          captionVi: 'Góc chụp từ trên xuống (Flat-lay) — Thưởng thức mắc ca tươi giòn bên tách Espresso nóng',
+          captionEn: 'Overhead flat-lay — Freshly cracked macadamia kernels alongside hot Espresso',
+        },
+        {
+          imageKey: 'roar_nuts_tasting_angle',
+          captionVi: 'Góc khay tiếp khách 3/4 — Mắc ca sấy chậm đa tầng phục vụ chuẩn không gian ROAR COFFEE®',
+          captionEn: '3/4 cafe tasting angle — Slow-dried macadamias presented at the ROAR tasting bar',
+        },
+      ];
+    }
+
+    // 7. Óc chó vàng (Nhân óc chó vàng & Óc chó vàng nguyên vỏ) — 5 góc chụp hoàn toàn khác nhau
+    if (slug.includes('oc-cho-vang')) {
+      return [
+        {
+          imageKey: 'roar_walnut_macadamia_overhead',
+          captionVi: 'Góc chụp từ trên xuống (Flat-lay) — Nhân óc chó vàng hình cánh bướm sáng đẹp giàu Omega-3',
+          captionEn: 'Overhead flat-lay — Bright amber-gold butterfly walnut halves rich in plant Omega-3',
+        },
+        {
+          imageKey: 'roar_nuts_tasting_angle',
+          captionVi: 'Góc bàn thưởng thức 3/4 — Óc chó vàng bùi thanh ít chát dùng kèm cà phê Phin & Espresso',
+          captionEn: '3/4 tasting bar angle — Mild golden walnut halves paired with Phin & Espresso',
+        },
+        {
+          imageKey: 'nut_five_mix',
+          captionVi: 'Gợi ý phối trộn — Kết hợp óc chó vàng cùng hạnh nhân, điều & bí xanh cho thực đơn Eat Clean',
+          captionEn: 'Nutrition pairing — Mix golden walnuts with almonds, cashews & pumpkin seeds',
+        },
+        {
+          imageKey: 'snack_nut_granola',
+          captionVi: 'Gợi ý bữa sáng — Dùng cùng Granola nướng giòn, sữa chua hoặc xay sữa óc chó mỗi ngày',
+          captionEn: 'Morning ritual — Enjoy over baked granola, yogurt, or blend into creamy walnut milk',
+        },
+      ];
+    }
+
+    // 8. Óc chó đỏ (Nhân óc chó đỏ & Óc chó đỏ nguyên vỏ) — 5 góc chụp hoàn toàn khác nhau
+    if (slug.includes('oc-cho-do')) {
+      return [
+        {
+          imageKey: 'roar_walnut_macadamia_overhead',
+          captionVi: 'Góc chụp từ trên xuống (Flat-lay) — Sắc đỏ ruby tự nhiên của giống óc chó đỏ giàu Anthocyanin',
+          captionEn: 'Overhead flat-lay — Rare ruby-red walnut halves naturally rich in anthocyanins',
+        },
+        {
+          imageKey: 'roar_nuts_tasting_angle',
+          captionVi: 'Góc bàn thưởng thức 3/4 — Vị bơ béo mượt gần như không chát khi dùng kèm Espresso nóng',
+          captionEn: '3/4 cafe tasting angle — Smooth low-astringency ruby walnuts beside hot Espresso',
+        },
+        {
+          imageKey: 'product_brewing_ritual',
+          captionVi: 'Gợi ý thưởng thức — Đồng điệu hoàn hảo cùng cà phê Phin truyền thống & Arabica thanh vị',
+          captionEn: 'Brewing pairing — Naturally velvety profile harmonizing with Vietnamese Phin & Arabica',
+        },
+        {
+          imageKey: 'snack_nut_granola',
+          captionVi: 'Gợi ý kết hợp — Nâng tầm bữa sáng Granola, sữa hạt dinh dưỡng và giỏ quà sức khỏe',
+          captionEn: 'Serving inspiration — Elevate breakfast granola bowls, nut milk, and wellness gifts',
+        },
+      ];
+    }
+
+    // 9. Hạt dẻ cười còn vỏ — 5 góc chụp hoàn toàn khác nhau, chuẩn hạt dẻ cười không tẩy trắng
+    if (slug.includes('de-cuoi')) {
+      return [
+        {
+          imageKey: 'roar_nuts_tasting_angle',
+          captionVi: 'Góc khay tiếp khách 3/4 — Hạt dẻ cười nhân xanh lục bảo phục vụ bên Phin & Espresso',
+          captionEn: '3/4 cafe tasting angle — Emerald-kernel pistachios served alongside Phin & Espresso',
+        },
+        {
+          imageKey: 'nut_five_mix',
+          captionVi: 'Góc cận cảnh tuyển chọn — Hạt rang đồng đều, giữ sắc ngà tự nhiên không tẩy trắng vỏ',
+          captionEn: 'Macro selection angle — Naturally unbleached split shells with vibrant roasted kernels',
+        },
+        {
+          imageKey: 'product_brewing_ritual',
+          captionVi: 'Gợi ý thưởng thức — Vị bùi béo thanh tao cân bằng hoàn hảo độ đậm của cà phê Phin ROAR',
+          captionEn: 'Brewing pairing — Crisp nutty sweetness balancing rich Vietnamese Phin extraction',
+        },
+        {
+          imageKey: 'hero_signature_reserve_banner',
+          captionVi: 'Chuẩn quầy Espresso Bar — Món nhâm nhi tiếp khách tinh tế cùng dòng Espresso Signature',
+          captionEn: 'Espresso bar standard — Refined hospitality accompaniment for Signature Espresso',
+        },
+      ];
+    }
+
+    // 10. Nhân bí xanh — 5 góc chụp hoàn toàn khác nhau, chuẩn nhân bí xanh ngọc
+    if (slug.includes('bi-xanh')) {
+      return [
+        {
+          imageKey: 'nut_five_mix',
+          captionVi: 'Góc cận cảnh phối hạt — Nhân bí xanh ngọc sấy mộc giàu đạm thực vật (~9 g/30 g), Kẽm & Magiê',
+          captionEn: 'Macro pairing view — Emerald dry-roasted pepitas rich in plant protein, zinc & magnesium',
+        },
+        {
+          imageKey: 'snack_nut_granola',
+          captionVi: 'Gợi ý bữa sáng Eat Clean — Rắc trực tiếp lên Granola, sữa chua, salad hoặc súp kem nóng',
+          captionEn: 'Serving idea — Sprinkle crisp pepitas over baked granola, yogurt bowls, or salads',
+        },
+        {
+          imageKey: 'roar_nuts_tasting_angle',
+          captionVi: 'Góc bàn cà phê 3/4 — Ăn liền giòn thanh không muối bên ly cà phê sáng đầy năng lượng',
+          captionEn: '3/4 cafe tasting angle — Crisp unsalted pepitas alongside morning coffee',
+        },
+        {
+          imageKey: 'product_brewing_ritual',
+          captionVi: 'Lối sống lành mạnh — Nguồn năng lượng thực vật sạch đồng hành cùng cà phê rang mộc ROAR',
+          captionEn: 'Clean energy ritual — Pure plant-based snacking paired with freshly roasted ROAR Coffee',
+        },
+      ];
+    }
+
+    // 11. Trái cây sấy (Xoài sấy dẻo & Nho vàng sấy khô) — 5 góc chụp hoàn toàn khác nhau
+    if (slug.includes('xoai') || slug.includes('nho')) {
+      return [
+        {
+          imageKey: 'snack_nut_granola',
+          captionVi: 'Gợi ý phối món — Trộn cùng Granola, sữa chua & hạt dinh dưỡng cho bữa sáng giàu năng lượng',
+          captionEn: 'Serving inspiration — Pair with ROAR Granola, Greek yogurt & roasted nuts',
+        },
+        {
+          imageKey: 'roar_nuts_tasting_angle',
+          captionVi: 'Góc bàn cà phê 3/4 — Vị trái cây chua ngọt tự nhiên làm bừng sáng hương hoa quả trong cà phê',
+          captionEn: '3/4 cafe angle — Naturally sweet-tangy dried fruit elevating specialty coffee aromatics',
+        },
+        {
+          imageKey: 'product_brewing_ritual',
+          captionVi: 'Gợi ý pha chế — Cực hợp khi nhâm nhi cùng Arabica Cầu Đất, Pour-over hoặc Cold Brew',
+          captionEn: 'Brew pairing — Ideal accompaniment for Cau Dat Arabica, Pour-over & Cold Brew',
+        },
+        {
+          imageKey: 'origin_central_highlands',
+          captionVi: 'Nguồn nông sản chọn lọc — Chín cây tự nhiên, sấy nhiệt thấp giữ trọn sắc vàng óng nguyên bản',
+          captionEn: 'Selected Vietnam harvest — Low-heat dried to preserve natural color and tender chew',
+        },
+      ];
+    }
+
+    // 12. Granola & Bánh hạt dinh dưỡng — 5 góc chụp hoàn toàn khác nhau
+    if (slug.includes('granola') || slug.includes('banh-hat')) {
+      return [
+        {
+          imageKey: 'snack_nut_granola',
+          captionVi: 'Góc cận cảnh kết cấu — Cụm yến mạch & bánh hạt nướng lò phủ dày hạnh nhân, điều, bí xanh',
+          captionEn: 'Macro texture — Oven-baked golden granola clusters & nut-packed crispy snack bites',
+        },
+        {
+          imageKey: 'roar_almond_closeup_overhead',
+          captionVi: 'Cận cảnh nguyên liệu hạt — Hạnh nhân tuyển chọn nguyên hạt giòn thơm trong từng mẻ nướng',
+          captionEn: 'Ingredient transparency — Whole dry-roasted almonds folded into every baked batch',
+        },
+        {
+          imageKey: 'roar_pumpkin_seeds_brand',
+          captionVi: 'Giàu đạm thực vật — Kết hợp nhân bí xanh sấy mộc tăng độ giòn bùi và chất xơ tự nhiên',
+          captionEn: 'Plant-protein boost — Enriched with emerald hulless pumpkin seeds for clean crunch',
+        },
+        {
+          imageKey: 'roar_nuts_tasting_angle',
+          captionVi: 'Góc thưởng thức bên Espresso — Bữa sáng 60 giây & bữa xế văn phòng ít ngọt cùng ROAR COFFEE®',
+          captionEn: 'Cafe pairing angle — 60-second clean breakfast & afternoon bite beside hot Espresso',
+        },
+      ];
+    }
+
+    // 13. Bột cacao pha chế — 5 góc chụp hoàn toàn khác nhau
+    if (slug.includes('cacao')) {
+      return [
+        {
+          imageKey: 'cacao_powder_roar',
+          captionVi: 'Góc cận cảnh bột siêu mịn — 100% bột cacao nguyên chất không đường sắc nâu đỏ trầm ấm',
+          captionEn: 'Macro powder texture — 100% pure unsweetened ultra-fine reddish-brown cacao powder',
+        },
+        {
+          imageKey: 'hero_signature_reserve_banner',
+          captionVi: 'Ứng dụng Barista — Phối chế ROAR Dirty Mocha, Cacao Latte đá & tiramisu chuẩn quán',
+          captionEn: 'Barista application — Crafted for ROAR Dirty Mocha, Iced Cacao Lattes & pastry dusting',
+        },
+        {
+          imageKey: 'roar_nuts_tasting_angle',
+          captionVi: 'Góc thưởng thức tại bàn — Phục vụ Cacao nóng sánh mịn bên khay hạt rang dinh dưỡng ROAR',
+          captionEn: 'Tasting bar pairing — Velvety hot cacao served beside ROAR’s roasted nut flight',
+        },
+        {
+          imageKey: 'origin_central_highlands',
+          captionVi: 'Nguồn nông sản cao nguyên — Lên men chuẩn kỹ thuật, rang vừa giữ trọn hương sô-cô-la tự nhiên',
+          captionEn: 'Highland craft origin — Properly fermented and roasted for deep natural dark-chocolate notes',
+        },
+      ];
+    }
+
+    // 14. Hạt Kơ nia — 5 góc chụp hoàn toàn khác nhau
+    if (slug.includes('ko-nia')) {
+      return [
+        {
+          imageKey: 'origin_central_highlands',
+          captionVi: 'Cội nguồn đại ngàn — Đặc sản hạt Kơ nia thu hái từ vùng núi rừng đất đỏ Tây Nguyên',
+          captionEn: 'Wild forest origin — Authentic Kơ Nia nuts harvested from Vietnam’s Central Highlands',
+        },
+        {
+          imageKey: 'nut_five_mix',
+          captionVi: 'Góc cận cảnh hạt rang mộc — Kết cấu bùi béo độc bản giao thoa giữa mắc ca & hạt dẻ rừng',
+          captionEn: 'Macro roasted texture — Distinct buttery forest-nut profile between macadamia and chestnut',
+        },
+        {
+          imageKey: 'roar_nuts_tasting_angle',
+          captionVi: 'Góc bàn thưởng vị 3/4 — Trải nghiệm hương vị đại ngàn bên ly cà phê Phin & Espresso ROAR',
+          captionEn: '3/4 cafe tasting angle — Authentic highland pairing with ROAR Phin & Espresso',
+        },
+        {
+          imageKey: 'product_brewing_ritual',
+          captionVi: 'Gợi ý pha chế — Đồng điệu tuyệt vời cùng dòng cà phê Phin Robusta rang đậm chuẩn gu Việt',
+          captionEn: 'Brewing pairing — Harmonizes naturally with bold Highland Robusta Phin coffee',
+        },
+      ];
+    }
+
+    // 15. Hạt hỗn hợp 5 loại — 5 góc chụp hoàn toàn khác nhau
+    return [
+      {
+        imageKey: 'nut_five_mix',
+        captionVi: 'Góc cận cảnh 5 loại hạt — Nhân điều, hạnh nhân, óc chó, mắc ca & bí xanh sấy mộc đồng đều',
+        captionEn: 'Macro blend angle — Uniformly dry-roasted cashews, almonds, walnuts, macadamias & pepitas',
+      },
+      {
+        imageKey: 'roar_nuts_tasting_angle',
+        captionVi: 'Góc khay thưởng vị 3/4 — 5 dòng hạt tách riêng từng chén sứ phục vụ bên Phin & Espresso',
+        captionEn: '3/4 tasting bar angle — Five-nut tasting flight presented beside Vietnamese Phin & Espresso',
+      },
+      {
+        imageKey: 'roar_almond_closeup_overhead',
+        captionVi: 'Góc trên cao thành phần hạnh nhân — Giòn đanh giàu Vitamin E & đạm thực vật tự nhiên',
+        captionEn: 'Overhead almond detail — Crisp dry-roasted almonds packed with Vitamin E & plant protein',
+      },
+      {
+        imageKey: 'roar_walnut_macadamia_overhead',
+        captionVi: 'Góc trên cao óc chó & mắc ca — Bổ sung Omega-3 & Omega-9 cân bằng cho mỗi khẩu phần 30 g',
+        captionEn: 'Overhead walnut & macadamia view — Balanced Omega-3 & Omega-9 richness in every 30 g serving',
+      },
+    ];
   }
 
   const slides: ProductGallerySlide[] = [
@@ -628,8 +1008,18 @@ export function getProductGallery(product: {
 }): ProductGallerySlide[] {
   const mainSlide = getMainProductSlide(product);
   const customSlides = normalizeGallerySlides(product.gallery_images);
-  if (customSlides.length > 0) {
-    return [mainSlide, ...customSlides];
+  const rawList = customSlides.length > 0
+    ? [mainSlide, ...customSlides]
+    : [mainSlide, ...getDefaultAdditionalGallerySlides(product)];
+
+  // Strictly deduplicate by imageKey so no gallery ever repeats the same photograph twice
+  const seenKeys = new Set<string>();
+  const uniqueSlides: ProductGallerySlide[] = [];
+  for (const slide of rawList) {
+    const key = String(slide.imageKey || '').trim();
+    if (!key || seenKeys.has(key)) continue;
+    seenKeys.add(key);
+    uniqueSlides.push(slide);
   }
-  return [mainSlide, ...getDefaultAdditionalGallerySlides(product)];
+  return uniqueSlides.length > 0 ? uniqueSlides : [mainSlide];
 }

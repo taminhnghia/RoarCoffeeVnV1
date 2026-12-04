@@ -5654,6 +5654,9 @@ function runIncrementalMigrations(): void {
     'nut_five_mix',
     'snack_nut_granola',
     'cacao_powder_roar',
+    'roar_brand_cashew_pouch',
+    'roar_brand_macadamia_pouch',
+    'roar_brand_mixed_nuts_pouch',
   ]);
 
   const updateLegacyNutsBranding = db.prepare(`
@@ -5668,7 +5671,7 @@ function runIncrementalMigrations(): void {
         .prepare('SELECT id, image_key FROM products WHERE sku = ? OR slug = ? LIMIT 1')
         .get(item.sku, item.slug) as { id: number; image_key?: string } | undefined;
       if (existing) {
-        if (!existing.image_key || LEGACY_NUTS_IMAGE_KEYS.has(existing.image_key)) {
+        if ((!existing.image_key || LEGACY_NUTS_IMAGE_KEYS.has(existing.image_key)) && existing.image_key !== item.imageKey) {
           updateLegacyNutsBranding.run(
             item.imageKey,
             item.subtitleVi,
@@ -5712,6 +5715,85 @@ function runIncrementalMigrations(): void {
   });
   seedNutsTx();
 
+  // One-time idempotent activation: open all 22 nuts_snacks_cacao SKUs & 44 variants for immediate sale
+  const ACTIVATE_NUTS_MIGRATION_ID = 'v2026_12_03_activate_nuts_snacks_inventory';
+  const alreadyActivatedNuts = db
+    .prepare('SELECT id FROM schema_migrations WHERE id = ?')
+    .get(ACTIVATE_NUTS_MIGRATION_ID) as { id: string } | undefined;
+  if (!alreadyActivatedNuts) {
+    const updateNutsStockStmt = db.prepare(`
+      UPDATE products
+      SET variants_json = ?, inventory = ?, status = 'active'
+      WHERE id = ?
+    `);
+    const insertRestockLogStmt = db.prepare(`
+      INSERT INTO inventory_logs (product_id, sku, product_name, delta, previous_qty, new_qty, reason, note, actor_email)
+      VALUES (?, ?, ?, ?, ?, ?, 'restock', ?, 'system@roarcoffee.vn')
+    `);
+    const activateNutsTx = db.transaction(() => {
+      for (const item of NUTS_SNACKS_CATALOG) {
+        const row = db
+          .prepare('SELECT id, sku, name_vi, variants_json, inventory, status FROM products WHERE sku = ? OR slug = ? LIMIT 1')
+          .get(item.sku, item.slug) as
+          | { id: number; sku: string; name_vi: string; variants_json: string; inventory: number; status: string }
+          | undefined;
+        if (!row) continue;
+        let currentVariants: any[] = [];
+        try {
+          const parsed = JSON.parse(row.variants_json || '[]');
+          if (Array.isArray(parsed)) currentVariants = parsed;
+        } catch {
+          currentVariants = [];
+        }
+        const seedBySku = new Map(item.variants.map((v) => [v.sku, v]));
+        let changed = false;
+        const upgradedVariants =
+          currentVariants.length > 0
+            ? currentVariants.map((v) => {
+                const seedVar = seedBySku.get(String(v?.sku || ''));
+                const curQty = Math.max(0, Number(v?.inventory || 0));
+                const curStatus = String(v?.status || 'active').toLowerCase();
+                if (seedVar && (curStatus === 'pending_stock' || (curStatus === 'out_of_stock' && curQty === 0) || curQty === 0)) {
+                  changed = true;
+                  return {
+                    ...v,
+                    inventory: seedVar.inventory,
+                    status: 'active',
+                  };
+                }
+                return v;
+              })
+            : item.variants;
+
+        const newTotalInventory = upgradedVariants.reduce(
+          (sum, v) => sum + Math.max(0, Number(v?.inventory || 0)),
+          0
+        );
+        if (changed || row.inventory !== newTotalInventory || row.status !== 'active') {
+          const prevQty = Math.max(0, Number(row.inventory || 0));
+          updateNutsStockStmt.run(JSON.stringify(upgradedVariants), newTotalInventory, row.id);
+          if (newTotalInventory > prevQty) {
+            insertRestockLogStmt.run(
+              row.id,
+              row.sku,
+              row.name_vi,
+              newTotalInventory - prevQty,
+              prevQty,
+              newTotalInventory,
+              'Nhập kho mở bán toàn bộ danh mục Hạt, Đồ ăn nhẹ & Cacao (44 biến thể sẵn sàng bán)'
+            );
+          }
+        }
+      }
+      db.prepare('INSERT OR IGNORE INTO schema_migrations (id, version, description) VALUES (?, ?, ?)').run(
+        ACTIVATE_NUTS_MIGRATION_ID,
+        20261203,
+        'Activate all 22 nuts_snacks_cacao SKUs and 44 variants with opening stock for immediate sale'
+      );
+    });
+    activateNutsTx();
+  }
+
   // Upgrade saved category banner imageUrl for nuts_snacks_cacao if still pointing to legacy unbranded image
   const savedBannersNutsRow = db
     .prepare("SELECT value FROM site_settings WHERE key = 'cms_category_banners_json'")
@@ -5722,7 +5804,12 @@ function runIncrementalMigrations(): void {
       if (Array.isArray(parsedBanners)) {
         let bannerChanged = false;
         for (const b of parsedBanners) {
-          if (b && b.categoryKey === NUTS_SNACKS_CATEGORY_KEY && LEGACY_NUTS_IMAGE_KEYS.has(String(b.imageUrl || ''))) {
+          if (
+            b &&
+            b.categoryKey === NUTS_SNACKS_CATEGORY_KEY &&
+            LEGACY_NUTS_IMAGE_KEYS.has(String(b.imageUrl || '')) &&
+            b.imageUrl !== 'roar_brand_mixed_nuts_pouch'
+          ) {
             b.imageUrl = 'roar_brand_mixed_nuts_pouch';
             bannerChanged = true;
           }
