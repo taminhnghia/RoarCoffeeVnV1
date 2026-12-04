@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>ROAR COFFEE® — Khơi Bản Lĩnh. Đậm Chất Riêng. | Igniting Courage. Defining Character.</title>
+    <meta
+      name="description"
+      content="ROAR COFFEE — Thương hiệu cà phê Việt Nam cao cấp. Cà phê rang xay, Cà phê nhân xanh S14/S16/S18 (Natural, Honey, CBU Washed), Cà phê hòa tan Silver & Gold, Signature Reserve và cổng thương mại B2B."
+    />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
+    <link rel="shortcut icon" href="/favicon.ico" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <meta name="theme-color" content="#00552B" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="ROAR COFFEE" />
+    <script>
+      (function () {
+        try {
+          var mode = localStorage.getItem('roar_theme_mode');
+          var sysDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var isDark = mode === 'dark' || ((!mode || mode === 'system') && sysDark);
+          document.documentElement.classList.toggle('dark', isDark);
+          document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', isDark ? '#0E1512' : '#00552B');
+        } catch (e) {}
+      })();
+    </script>
+    <link rel="canonical" href="https://roarcoffee.vn/" />
+    <meta property="og:title" content="ROAR COFFEE® — Igniting Courage. Defining Character." />
+    <meta
+      property="og:description"
+      content="Khơi bản lĩnh. Đậm chất riêng. Thương hiệu cà phê Việt Nam cao cấp kết nối vùng nguyên liệu Tây Nguyên với thị trường trong nước và quốc tế."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://roarcoffee.vn/" />
+    <meta property="og:locale" content="vi_VN" />
+    <meta property="og:locale:alternate" content="en_US" />
+    <meta property="og:site_name" content="ROAR COFFEE" />
+    <meta property="og:image" content="https://roarcoffee.vn/og-thumbnail.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="ROAR COFFEE® — Igniting Courage. Defining Character." />
+    <meta
+      name="twitter:description"
+      content="Distinctive Vietnamese coffee: Roasted collections, 27-variant Green Coffee matrix (Natural, Honey, CBU), Signature Reserve, and B2B export."
+    />
+    <meta name="twitter:image" content="https://roarcoffee.vn/og-thumbnail.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,600;0,700;1,500;1,600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "Organization",
+        "name": "ROAR COFFEE",
+        "alternateName": "ROAR COFFEE® Vietnam",
+        "slogan": "Igniting Courage. Defining Character.",
+        "logo": "https://roarcoffee.vn/pwa-512x512.png",
+        "image": "https://roarcoffee.vn/og-thumbnail.png",
+        "description": "Distinctive Vietnamese coffee brand offering roasted coffee, green coffee beans (Robusta, Arabica, Culi/Peaberry), instant collections, and B2B export.",
+        "url": "https://roarcoffee.vn/",
+        "telephone": "+84-904-313-192",
+        "email": "hello@roarcoffee.vn",
+        "sameAs": [
+          "https://www.facebook.com/RoArCoffee.vn",
+          "https://www.youtube.com/@RoArCoffeeShorts",
+          "https://zalo.me/0904313192"
+        ]
+      }
+    </script>
+  </head>
+  <body class="bg-[#F8F5EF] text-[#202020] antialiased selection:bg-[#00552B] selection:text-white">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
