@@ -871,6 +871,15 @@ export const CartPage: React.FC = () => {
       .slice(0, 4);
   }, [upsellCatalog, cart, freeShipRemaining]);
 
+  const flagshipNutsCrossSell = useMemo(() => {
+    if (upsellCatalog.length === 0) return [];
+    const cartIds = new Set(cart.map((c) => c.productId));
+    const order = ['ROAR-HT-DM', 'ROAR-HT-DN', 'ROAR-HT-MX5'];
+    return order
+      .map((sku) => upsellCatalog.find((p) => p.sku === sku && !cartIds.has(p.id)))
+      .filter((p): p is Product => Boolean(p));
+  }, [upsellCatalog, cart]);
+
   const quickVoucherChips = useMemo(() => {
     const items: Array<{ code: string; label: string; isGame: boolean }> = [];
     const seen = new Set<string>();
@@ -1084,7 +1093,7 @@ export const CartPage: React.FC = () => {
                               </button>
                               <button
                                 type="button"
-                                onClick={() => removeFromCart(item.productId, item.variantLabel, item.sku)}
+                                onClick={() => removeFromCart(item.productId, item.variantLabel)}
                                 aria-label={t('Xóa sản phẩm', 'Remove item')}
                                 className="p-1.5 rounded text-[#202020]/40 dark:text-[#F1EFEA]/40 hover:text-red-600 cursor-pointer"
                               >
@@ -1112,7 +1121,7 @@ export const CartPage: React.FC = () => {
                             <div className="inline-flex items-center border border-[#202020]/15 dark:border-white/15 rounded-lg bg-[#F8F5EF]/50 dark:bg-[#0E1512]">
                               <button
                                 type="button"
-                                onClick={() => updateCartQty(item.productId, item.variantLabel, item.quantity - 1, item.sku)}
+                                onClick={() => updateCartQty(item.productId, item.variantLabel, item.quantity - 1)}
                                 className="w-8 h-8 flex items-center justify-center hover:bg-[#202020]/5 dark:hover:bg-white/10 cursor-pointer"
                               >
                                 <Minus className="w-3.5 h-3.5" />
@@ -1125,7 +1134,7 @@ export const CartPage: React.FC = () => {
                                   value={item.quantity}
                                   onChange={(e) => {
                                     const val = Math.floor(Number(e.target.value) || 0);
-                                    if (val >= 1) updateCartQty(item.productId, item.variantLabel, val, item.sku);
+                                    if (val >= 1) updateCartQty(item.productId, item.variantLabel, val);
                                   }}
                                   className="w-14 text-center text-xs font-semibold bg-transparent focus:outline-none tabular-nums"
                                 />
@@ -1134,7 +1143,7 @@ export const CartPage: React.FC = () => {
                               )}
                               <button
                                 type="button"
-                                onClick={() => updateCartQty(item.productId, item.variantLabel, item.quantity + 1, item.sku)}
+                                onClick={() => updateCartQty(item.productId, item.variantLabel, item.quantity + 1)}
                                 className="w-8 h-8 flex items-center justify-center hover:bg-[#202020]/5 dark:hover:bg-white/10 cursor-pointer"
                               >
                                 <Plus className="w-3.5 h-3.5" />
@@ -1161,7 +1170,7 @@ export const CartPage: React.FC = () => {
                           </span>
                           <button
                             type="button"
-                            onClick={() => updateCartQty(item.productId, item.variantLabel, nextTier.minKg, item.sku)}
+                            onClick={() => updateCartQty(item.productId, item.variantLabel, nextTier.minKg)}
                             className="px-2.5 py-1 rounded bg-[#00552B]/10 dark:bg-[#C6A667]/15 text-[#00552B] dark:text-[#C6A667] font-semibold hover:bg-[#00552B] hover:text-white dark:hover:bg-[#C6A667] dark:hover:text-[#111111] transition-colors cursor-pointer whitespace-nowrap"
                           >
                             {t(`Nâng lên ${nextTier.minKg} kg`, `Upgrade to ${nextTier.minKg} kg`)}
@@ -1172,6 +1181,90 @@ export const CartPage: React.FC = () => {
                   );
                 })}
               </div>
+
+              {/* Cross-sell Pairing: 3 Flagship Nuts & Snacks SKUs in Cart */}
+              {flagshipNutsCrossSell.length > 0 && (
+                <section className="bg-white dark:bg-[#16221C] rounded-2xl border border-[#00552B]/20 dark:border-[#C6A667]/25 p-5 space-y-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="space-y-0.5">
+                      <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#00552B] dark:text-[#C6A667]">
+                        {t('Gợi ý mua kèm cùng Cà phê', 'Curated Coffee Pairing Add-Ons')}
+                      </p>
+                      <h2 className="text-sm sm:text-base font-bold text-[#202020] dark:text-[#F1EFEA]">
+                        {t('Hạt rang mộc & Mix 5 loại — Nhâm nhi chuẩn gu', 'Dry-Roasted Cashews & Five-Nut Mix')}
+                      </h2>
+                    </div>
+                    <Link
+                      to={localePath('/coffee/hat-do-an-nhe-cacao')}
+                      className="text-xs font-semibold text-[#00552B] dark:text-[#C6A667] hover:underline whitespace-nowrap"
+                    >
+                      {t('Xem 22 món Hạt & Cacao →', 'View all 22 Nuts & Cacao →')}
+                    </Link>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    {flagshipNutsCrossSell.map((p) => {
+                      const v = p.variants?.[0];
+                      const unitVnd = v?.priceVnd || p.price_vnd;
+                      const unitUsd = v?.priceUsd || p.price_usd;
+                      const variantLabel = v?.label || 'Túi 250 g';
+                      return (
+                        <div
+                          key={p.id}
+                          className="flex items-center gap-3 p-3 rounded-xl bg-[#F8F5EF]/75 dark:bg-[#0E1512] border border-[#202020]/8 dark:border-white/10"
+                        >
+                          <Link
+                            to={localePath(`/product/${p.slug}`)}
+                            className="w-12 h-12 rounded-lg overflow-hidden shrink-0 bg-white dark:bg-[#16221C]"
+                          >
+                            <MediaImage
+                              imageKey={p.image_key}
+                              alt={lang === 'vi' ? p.name_vi : p.name_en}
+                              className="w-full h-full object-cover"
+                            />
+                          </Link>
+                          <div className="flex-1 min-w-0">
+                            <Link
+                              to={localePath(`/product/${p.slug}`)}
+                              className="text-xs font-bold text-[#202020] dark:text-[#F1EFEA] hover:text-[#00552B] dark:hover:text-[#C6A667] line-clamp-1"
+                            >
+                              {lang === 'vi' ? p.name_vi : p.name_en}
+                            </Link>
+                            <p className="text-[10px] text-[#202020]/55 dark:text-[#F1EFEA]/55 truncate">
+                              {lang === 'en' && v?.labelEn ? v.labelEn : variantLabel}
+                            </p>
+                            <div className="flex items-center justify-between gap-2 mt-1">
+                              <span className="text-[11px] font-mono font-bold text-[#00552B] dark:text-[#C6A667] tabular-nums">
+                                {formatPrice(unitVnd, unitUsd)}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  addToCart({
+                                    productId: p.id,
+                                    slug: p.slug,
+                                    sku: v?.sku || p.sku,
+                                    nameVi: p.name_vi,
+                                    nameEn: p.name_en,
+                                    variantLabel,
+                                    unitPriceVnd: unitVnd,
+                                    unitPriceUsd: unitUsd,
+                                    quantity: 1,
+                                    imageKey: p.image_key,
+                                  });
+                                  showToast(t(`Đã thêm ${p.name_vi} vào giỏ`, `Added ${p.name_en} to cart`));
+                                }}
+                                className="px-2 py-1 rounded bg-[#00552B] hover:bg-[#003D25] text-white text-[10px] font-semibold cursor-pointer whitespace-nowrap"
+                              >
+                                {t('+ Thêm', '+ Add')}
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
 
               {/* Smart Bù Đơn Đủ Freeship / Mua Kèm Upsell Grid */}
               {upsellPicks.length > 0 && (
@@ -1689,13 +1782,7 @@ export const CheckoutPage: React.FC = () => {
           customerPhone,
           shippingAddress,
           currency,
-          items: cart.map((c) => ({
-            productId: c.productId,
-            variantId: c.variantId,
-            sku: c.sku,
-            variantLabel: c.variantLabel,
-            quantity: c.quantity,
-          })),
+          items: cart.map((c) => ({ productId: c.productId, sku: c.sku, variantLabel: c.variantLabel, quantity: c.quantity })),
           voucherCode:
             voucherDiscount > 0 || appliedVoucherType === 'free_shipping' || appliedVoucherType === 'product_gift'
               ? voucherCode.trim()

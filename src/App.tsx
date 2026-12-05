@@ -21,6 +21,7 @@ import { NotFoundPage } from './pages/NotFoundPage';
 import { captureReferralFromUrl } from './lib/roarCubeEngine';
 import { prefetchPrimaryRoutesIdle } from './lib/routePrefetch';
 import { trackRouteForDailyQuest } from './lib/dailyQuestEngine';
+import { installGlobalLoudspeakerUnlock } from './lib/mobileLoudspeakerAudio';
 import {
   isDynamicImportError,
   lazyNamedWithRetry,
@@ -40,6 +41,7 @@ const OrderTrackPage = lazyNamedWithRetry(() => import('./pages/CartCheckoutPage
 const CoffeeLabPage = lazyNamedWithRetry(() => import('./pages/CoffeeLabPage'), 'CoffeeLabPage');
 const CommunityViralPage = lazyNamedWithRetry(() => import('./pages/CommunityViralPage'), 'CommunityViralPage');
 const GiftUnboxingPage = lazyNamedWithRetry(() => import('./pages/GiftUnboxingPage'), 'GiftUnboxingPage');
+const RoarGiftHubPage = lazyNamedWithRetry(() => import('./pages/RoarGiftHubPage'), 'RoarGiftHubPage');
 const GreenCoffeePage = lazyNamedWithRetry(() => import('./pages/GreenCoffeePage'), 'GreenCoffeePage');
 const JournalArticlePage = lazyNamedWithRetry(() => import('./pages/JournalPromotionsPages'), 'JournalArticlePage');
 const JournalPage = lazyNamedWithRetry(() => import('./pages/JournalPromotionsPages'), 'JournalPage');
@@ -82,7 +84,10 @@ const CafeMenuQrPage = lazyNamedWithRetry(() => import('./pages/SpecialtySuitePa
 const PartnerMediaKitPage = lazyNamedWithRetry(() => import('./pages/SpecialtySuitePages'), 'PartnerMediaKitPage');
 const EsgImpactPage = lazyNamedWithRetry(() => import('./pages/SpecialtySuitePages'), 'EsgImpactPage');
 const ToolsHubPage = lazyNamedWithRetry(() => import('./pages/ToolsHubPage'), 'ToolsHubPage');
-const OpsDashboardPage = lazyNamedWithRetry(() => import('./pages/OpsDashboardPage'), 'OpsDashboardPage');
+const OpsCenterPage = lazyNamedWithRetry(() => import('./pages/OpsCenterPage'), 'OpsCenterPage');
+const ComboBuilderPage = lazyNamedWithRetry(() => import('./pages/ComboBuilderPage'), 'ComboBuilderPage');
+const NutritionPlannerPage = lazyNamedWithRetry(() => import('./pages/NutritionPlannerPage'), 'NutritionPlannerPage');
+const CafeArenaPage = lazyNamedWithRetry(() => import('./pages/CafeArenaPage'), 'CafeArenaPage');
 
 function RouteLoadingFallback() {
   return (
@@ -291,9 +296,9 @@ function renderPublicRoutes() {
     <Route path="coffee/drip-bag" element={<ShopPage defaultCategory="drip_bag" />} />
     <Route path="coffee/green-coffee" element={<ShopPage defaultCategory="green_bean" />} />
     <Route path="coffee/instant" element={<ShopPage defaultCategory="instant" />} />
-    <Route path="coffee/pepper" element={<ShopPage defaultCategory="pepper" />} />
     <Route path="coffee/hat-do-an-nhe-cacao" element={<ShopPage defaultCategory="nuts_snacks_cacao" />} />
     <Route path="coffee/nuts-snacks-cacao" element={<ShopPage defaultCategory="nuts_snacks_cacao" />} />
+    <Route path="coffee/pepper" element={<ShopPage defaultCategory="pepper" />} />
     <Route path="coffee/gift-vouchers" element={<ShopPage defaultCategory="gift_voucher" />} />
     <Route path="coffee/green-beans" element={<GreenCoffeePage />} />
     <Route path="green-coffee" element={<GreenCoffeePage />} />
@@ -302,13 +307,23 @@ function renderPublicRoutes() {
     <Route path="category/ca-phe-phin-giay" element={<ShopPage defaultCategory="drip_bag" />} />
     <Route path="category/drip-bag" element={<ShopPage defaultCategory="drip_bag" />} />
     <Route path="category/instant" element={<ShopPage defaultCategory="instant" />} />
+    <Route path="category/hat-do-an-nhe-cacao" element={<ShopPage defaultCategory="nuts_snacks_cacao" />} />
     <Route path="category/pepper" element={<ShopPage defaultCategory="pepper" />} />
     <Route path="pepper" element={<ShopPage defaultCategory="pepper" />} />
-    <Route path="category/hat-do-an-nhe-cacao" element={<ShopPage defaultCategory="nuts_snacks_cacao" />} />
-    <Route path="hat-do-an-nhe-cacao" element={<ShopPage defaultCategory="nuts_snacks_cacao" />} />
     <Route path="category/gift-vouchers" element={<ShopPage defaultCategory="gift_voucher" />} />
     <Route path="category/green-coffee" element={<ShopPage defaultCategory="green_bean" />} />
+    <Route path="ops" element={<OpsCenterPage />} />
+    <Route path="ops/pos" element={<OpsCenterPage initialTab="pos" />} />
+    <Route path="cafe-arena" element={<CafeArenaPage />} />
+    <Route path="cafe-arena/:code" element={<CafeArenaPage />} />
+    <Route path="phong-dau-quan" element={<CafeArenaPage />} />
+    <Route path="phong-dau-quan/:code" element={<CafeArenaPage />} />
     <Route path="b2b" element={<PartnersPage />} />
+    <Route path="combo-tiet-kiem" element={<ComboBuilderPage />} />
+    <Route path="mix-match" element={<ComboBuilderPage />} />
+    <Route path="combo-builder" element={<ComboBuilderPage />} />
+    <Route path="dinh-duong-7-ngay" element={<NutritionPlannerPage />} />
+    <Route path="nutrition-planner" element={<NutritionPlannerPage />} />
     <Route path="dat-nhanh" element={<QuickOrderPage />} />
     <Route path="quick-order" element={<QuickOrderPage />} />
     <Route path="du-toan-quan-cafe" element={<CafeCalculatorPage />} />
@@ -361,8 +376,17 @@ function renderPublicRoutes() {
     <Route path="trace" element={<RoastBatchTrackerPage />} />
     <Route path="trace/:code" element={<RoastBatchTrackerPage />} />
     <Route path="truy-xuat-me-rang" element={<RoastBatchTrackerPage />} />
-    <Route path="gift" element={<GiftUnboxingPage />} />
+    <Route path="gift" element={<RoarGiftHubPage section="home" />} />
+    <Route path="gift/studio" element={<RoarGiftHubPage section="studio" />} />
+    <Route path="gift/templates" element={<RoarGiftHubPage section="templates" />} />
+    <Route path="gift/card" element={<RoarGiftHubPage section="card" />} />
+    <Route path="gift/shop" element={<RoarGiftHubPage section="shop" />} />
+    <Route path="gift/box" element={<RoarGiftHubPage section="box" />} />
+    <Route path="gift/personality" element={<RoarGiftHubPage section="personality" />} />
+    <Route path="gift/calendar" element={<RoarGiftHubPage section="calendar" />} />
+    <Route path="gift/business" element={<RoarGiftHubPage section="business" />} />
     <Route path="gift/:token" element={<GiftUnboxingPage />} />
+    <Route path="account/gifts" element={<RoarGiftHubPage section="my_gifts" />} />
     <Route path="community" element={<CommunityViralPage defaultTab="feed" />} />
     <Route path="cong-dong" element={<CommunityViralPage defaultTab="feed" />} />
     <Route path="hop-gu-ca-phe" element={<CommunityViralPage defaultTab="match" />} />
@@ -408,6 +432,14 @@ function renderPublicRoutes() {
     <Route path="ban-do-roar" element={<CommunityViralPage defaultTab="map" />} />
     <Route path="badges" element={<CommunityViralPage defaultTab="badges" />} />
     <Route path="huy-hieu" element={<CommunityViralPage defaultTab="badges" />} />
+    <Route path="hoi-dap-roaster" element={<CommunityViralPage defaultTab="qa" />} />
+    <Route path="ask-roaster" element={<CommunityViralPage defaultTab="qa" />} />
+    <Route path="su-kien-roar" element={<CommunityViralPage defaultTab="events" />} />
+    <Route path="events" element={<CommunityViralPage defaultTab="events" />} />
+    <Route path="anh-danh-gia" element={<CommunityViralPage defaultTab="reviews" />} />
+    <Route path="photo-reviews" element={<CommunityViralPage defaultTab="reviews" />} />
+    <Route path="bang-xep-hang-thanh-vien" element={<CommunityViralPage defaultTab="members" />} />
+    <Route path="members" element={<CommunityViralPage defaultTab="members" />} />
     <Route path="coffee-lab" element={<CoffeeLabPage defaultTab="quiz" />} />
     <Route path="lich-nhac-giong-noi" element={<CoffeeLabPage defaultTab="reminders" />} />
     <Route path="voice-reminders" element={<CoffeeLabPage defaultTab="reminders" />} />
@@ -464,8 +496,6 @@ function renderPublicRoutes() {
     <Route path="barista-sop" element={<BaristaSopPage />} />
     <Route path="tools" element={<ToolsHubPage />} />
     <Route path="tien-ich" element={<ToolsHubPage />} />
-    <Route path="quan-ly-kho-doanh-thu" element={<OpsDashboardPage />} />
-    <Route path="ops-dashboard" element={<OpsDashboardPage />} />
     <Route path="account" element={<AccountPage />} />
     <Route path="contact" element={<ContactPage />} />
     <Route path="privacy" element={<LegalPage doc="privacy" />} />
@@ -547,6 +577,10 @@ function AppLayout() {
 }
 
 export default function App() {
+  useEffect(() => {
+    installGlobalLoudspeakerUnlock();
+  }, []);
+
   return (
     <AppErrorBoundary>
       <BrowserRouter>

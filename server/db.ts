@@ -11,12 +11,10 @@ import {
 } from '../src/lib/gamesCatalog.ts';
 import { JOURNAL_SEEDS_BATCH_A } from './journalSeedsBatchA.ts';
 import { JOURNAL_SEEDS_BATCH_B } from './journalSeedsBatchB.ts';
+import { JOURNAL_SEEDS_BATCH_C1 } from './journalSeedsBatchC1.ts';
+import { JOURNAL_SEEDS_BATCH_C2 } from './journalSeedsBatchC2.ts';
 import { BREWING_HANDBOOK_ARTICLES } from '../src/data/brewingHandbook.ts';
-import {
-  NUTS_SNACKS_CATALOG,
-  NUTS_SNACKS_CATEGORY_KEY,
-  NUTS_SNACKS_CATEGORY_META,
-} from '../shared/nutsSnacksCatalog.ts';
+import { runNutsSnacksCacaoMigration } from './nutsSnacksSeed.ts';
 
 const RAW_EXTERNAL_DATA_DIR = String(process.env.ROAR_DATA_DIR || '').trim();
 export const IS_EXTERNAL_DATA_DIR = RAW_EXTERNAL_DATA_DIR.length > 0;
@@ -462,6 +460,21 @@ export function initDatabase(): void {
       note TEXT DEFAULT '',
       actor_email TEXT NOT NULL DEFAULT 'system',
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS restock_alerts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+      product_slug TEXT NOT NULL,
+      sku TEXT NOT NULL,
+      variant_label TEXT DEFAULT '',
+      product_name TEXT NOT NULL,
+      contact_email TEXT DEFAULT '',
+      contact_phone TEXT DEFAULT '',
+      user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      notified_at TEXT
     );
 
     CREATE TABLE IF NOT EXISTS crm_automation_rules (
@@ -947,6 +960,7 @@ export function initDatabase(): void {
   restoreFromSnapshot(db);
   seedInitialData();
   runIncrementalMigrations();
+  runNutsSnacksCacaoMigration(db);
   scheduleSnapshotSync(db);
 }
 
@@ -1973,6 +1987,70 @@ function seedInitialData(): void {
     1
   );
 
+  db.prepare(`
+    INSERT OR IGNORE INTO promotions (
+      code, title_vi, title_en, description_vi, description_en,
+      promo_type, discount_type, discount_value, max_discount, min_order_value,
+      eligible_category, start_date, end_date, usage_limit, used_count,
+      per_customer_limit, combinable, member_only, min_tier, terms_vi, terms_en, active
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    'ROARCOMBO10',
+    'Combo Tự Chọn 3+ Món — Giảm 10%',
+    'Mix & Match 3+ Items — 10% Off',
+    'Giảm 10% (tối đa 120.000đ) khi ghép Combo tự chọn từ 3 sản phẩm (đơn từ 250.000đ).',
+    'Save 10% (up to 120,000 VND) when mixing 3+ items in your custom bundle (orders from 250,000 VND).',
+    'combo',
+    'percent',
+    10,
+    120000,
+    250000,
+    'all',
+    '2026-01-01',
+    '2027-12-31',
+    10000,
+    0,
+    20,
+    0,
+    0,
+    '',
+    'Áp dụng cho Bộ tự chọn Combo Tiết Kiệm & đơn hàng từ 250.000đ.',
+    'Valid for Mix & Match Combo Builder and orders from 250,000 VND.',
+    1
+  );
+
+  db.prepare(`
+    INSERT OR IGNORE INTO promotions (
+      code, title_vi, title_en, description_vi, description_en,
+      promo_type, discount_type, discount_value, max_discount, min_order_value,
+      eligible_category, start_date, end_date, usage_limit, used_count,
+      per_customer_limit, combinable, member_only, min_tier, terms_vi, terms_en, active
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    'ROARCOMBO15',
+    'Combo Đại Tiệc 5+ Món — Giảm 15%',
+    'Mix & Match 5+ Items — 15% Off',
+    'Giảm 15% (tối đa 250.000đ) cho Combo tự chọn từ 5 sản phẩm (đơn từ 450.000đ).',
+    'Save 15% (up to 250,000 VND) on custom 5+ item bundles (orders from 450,000 VND).',
+    'combo',
+    'percent',
+    15,
+    250000,
+    450000,
+    'all',
+    '2026-01-01',
+    '2027-12-31',
+    10000,
+    0,
+    20,
+    0,
+    0,
+    '',
+    'Áp dụng cho Combo 5+ món & Thực đơn dinh dưỡng 7 ngày từ 450.000đ.',
+    'Valid for 5+ item Mix & Match Combos & 7-Day Nutrition Bundles from 450,000 VND.',
+    1
+  );
+
   const journalCount = (db.prepare('SELECT COUNT(*) as c FROM journal_articles').get() as { c: number }).c;
   if (journalCount === 0) {
     const insertArticle = db.prepare(`
@@ -2213,7 +2291,484 @@ function seedInitialData(): void {
 
     CREATE INDEX IF NOT EXISTS idx_webhook_reconcile_created ON webhook_reconcile_logs(created_at);
     CREATE INDEX IF NOT EXISTS idx_ops_alert_created ON ops_alert_logs(created_at);
+
+    CREATE TABLE IF NOT EXISTS daily_quest_completions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      quest_date TEXT NOT NULL,
+      quest_key TEXT NOT NULL,
+      points_awarded INTEGER NOT NULL DEFAULT 10,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE(user_id, quest_date, quest_key)
+    );
+
+    CREATE TABLE IF NOT EXISTS quest_passport_state (
+      user_id INTEGER PRIMARY KEY,
+      stamps INTEGER NOT NULL DEFAULT 0,
+      cycle_count INTEGER NOT NULL DEFAULT 0,
+      mid_claimed_cycle INTEGER NOT NULL DEFAULT 0,
+      last_voucher_code TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS cafe_arena_rooms (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      code TEXT NOT NULL UNIQUE,
+      title TEXT NOT NULL,
+      cafe_name TEXT NOT NULL DEFAULT 'ROAR COFFEE® Flagship',
+      game_key TEXT NOT NULL,
+      host_user_id INTEGER NOT NULL,
+      host_name TEXT NOT NULL DEFAULT 'ROAR Host',
+      prize_top1_vi TEXT NOT NULL DEFAULT '1 Ly Cà Phê / Gói Hạt ROAR Miễn Phí',
+      prize_top2_vi TEXT NOT NULL DEFAULT 'Voucher Giảm 30% Tại Quầy',
+      prize_top3_vi TEXT NOT NULL DEFAULT 'Voucher Giảm 15% + +50 Điểm ROAR',
+      duration_minutes INTEGER NOT NULL DEFAULT 15,
+      status TEXT NOT NULL DEFAULT 'active',
+      starts_at TEXT NOT NULL DEFAULT (datetime('now')),
+      ends_at TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS cafe_arena_scores (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      room_code TEXT NOT NULL,
+      player_name TEXT NOT NULL,
+      player_key TEXT NOT NULL,
+      user_id INTEGER,
+      score INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE(room_code, player_key)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_daily_quest_user_date ON daily_quest_completions(user_id, quest_date);
+    CREATE INDEX IF NOT EXISTS idx_cafe_arena_status ON cafe_arena_rooms(status, ends_at);
+    CREATE INDEX IF NOT EXISTS idx_cafe_arena_scores_room ON cafe_arena_scores(room_code, score DESC);
+
+    CREATE TABLE IF NOT EXISTS community_brew_posts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      author_name TEXT NOT NULL,
+      author_avatar_url TEXT NOT NULL DEFAULT '',
+      author_tier TEXT NOT NULL DEFAULT 'ROAR Member',
+      city TEXT NOT NULL DEFAULT 'TP. Hồ Chí Minh',
+      brew_method TEXT NOT NULL DEFAULT 'Phin',
+      ratio TEXT NOT NULL DEFAULT '25g / 90ml',
+      temp_c TEXT NOT NULL DEFAULT '93°C',
+      brew_time TEXT NOT NULL DEFAULT '4:00',
+      caption_vi TEXT NOT NULL,
+      caption_en TEXT NOT NULL DEFAULT '',
+      image_url TEXT NOT NULL DEFAULT '/assets/journal/journal_sua_da_culture.jpg',
+      product_slug TEXT NOT NULL DEFAULT '',
+      product_name_vi TEXT NOT NULL DEFAULT '',
+      product_name_en TEXT NOT NULL DEFAULT '',
+      pairing_slug TEXT NOT NULL DEFAULT '',
+      pairing_name_vi TEXT NOT NULL DEFAULT '',
+      pairing_name_en TEXT NOT NULL DEFAULT '',
+      hearts_count INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS community_brew_likes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      post_id INTEGER NOT NULL REFERENCES community_brew_posts(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE(post_id, user_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS community_brew_comments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      post_id INTEGER NOT NULL REFERENCES community_brew_posts(id) ON DELETE CASCADE,
+      user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      author_name TEXT NOT NULL,
+      author_avatar_url TEXT NOT NULL DEFAULT '',
+      author_role TEXT NOT NULL DEFAULT 'customer',
+      content TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS community_qa_questions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      author_name TEXT NOT NULL,
+      author_avatar_url TEXT NOT NULL DEFAULT '',
+      product_slug TEXT NOT NULL DEFAULT '',
+      product_name_vi TEXT NOT NULL DEFAULT '',
+      product_name_en TEXT NOT NULL DEFAULT '',
+      topic TEXT NOT NULL DEFAULT 'brewing',
+      question TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS community_qa_answers (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      question_id INTEGER NOT NULL REFERENCES community_qa_questions(id) ON DELETE CASCADE,
+      user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      author_name TEXT NOT NULL,
+      author_avatar_url TEXT NOT NULL DEFAULT '',
+      is_roaster_official INTEGER NOT NULL DEFAULT 0,
+      is_verified_buyer INTEGER NOT NULL DEFAULT 0,
+      answer TEXT NOT NULL,
+      helpful_count INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS community_qa_helpful (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      answer_id INTEGER NOT NULL REFERENCES community_qa_answers(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE(answer_id, user_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS community_follows (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      follower_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      following_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE(follower_id, following_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS community_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      slug TEXT NOT NULL UNIQUE,
+      title_vi TEXT NOT NULL,
+      title_en TEXT NOT NULL,
+      summary_vi TEXT NOT NULL,
+      summary_en TEXT NOT NULL,
+      event_type TEXT NOT NULL DEFAULT 'cupping',
+      event_date TEXT NOT NULL,
+      event_time TEXT NOT NULL,
+      location_vi TEXT NOT NULL,
+      location_en TEXT NOT NULL,
+      host_name TEXT NOT NULL DEFAULT 'Nguyễn Hoàng Minh · ROAR Head Roaster',
+      image_url TEXT NOT NULL DEFAULT '/assets/journal/journal_espresso_crema.jpg',
+      capacity INTEGER NOT NULL DEFAULT 30,
+      points_reward INTEGER NOT NULL DEFAULT 25,
+      arena_link TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'open',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS community_event_rsvps (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      event_id INTEGER NOT NULL REFERENCES community_events(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      attendee_name TEXT NOT NULL,
+      ticket_code TEXT NOT NULL UNIQUE,
+      note TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'confirmed',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE(event_id, user_id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_comm_posts_created ON community_brew_posts(created_at DESC, id DESC);
+    CREATE INDEX IF NOT EXISTS idx_comm_comments_post ON community_brew_comments(post_id, id ASC);
+    CREATE INDEX IF NOT EXISTS idx_comm_qa_slug ON community_qa_questions(product_slug, id DESC);
+    CREATE INDEX IF NOT EXISTS idx_comm_qa_ans_q ON community_qa_answers(question_id, is_roaster_official DESC, helpful_count DESC);
+    CREATE INDEX IF NOT EXISTS idx_comm_follows_target ON community_follows(following_id);
+    CREATE INDEX IF NOT EXISTS idx_comm_rsvps_event ON community_event_rsvps(event_id);
   `);
+
+  // Ensure users table has avatar_url, bio, city columns (idempotent additive migration)
+  const communityUserCols = (db.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>).map((c) => c.name);
+  if (!communityUserCols.includes('avatar_url')) {
+    db.exec("ALTER TABLE users ADD COLUMN avatar_url TEXT NOT NULL DEFAULT ''");
+  }
+  if (!communityUserCols.includes('bio')) {
+    db.exec("ALTER TABLE users ADD COLUMN bio TEXT NOT NULL DEFAULT ''");
+  }
+  if (!communityUserCols.includes('city')) {
+    db.exec("ALTER TABLE users ADD COLUMN city TEXT NOT NULL DEFAULT ''");
+  }
+
+  // Idempotent seed for Community Brew Posts
+  const commPostCount = (db.prepare('SELECT COUNT(*) as c FROM community_brew_posts').get() as { c: number }).c;
+  if (commPostCount === 0) {
+    const memberRow = db.prepare("SELECT id, full_name, tier FROM users WHERE role = 'customer' ORDER BY id ASC LIMIT 1").get() as any;
+    const adminRow = db.prepare("SELECT id, full_name, tier FROM users WHERE role = 'admin' ORDER BY id ASC LIMIT 1").get() as any;
+    const seedPosts = [
+      [
+        memberRow?.id || null,
+        memberRow?.full_name || 'Nguyễn Minh Khôi',
+        memberRow?.tier || 'ROAR Silver',
+        'TP. Hồ Chí Minh',
+        'Phin',
+        '25g / 90ml',
+        '93°C',
+        '4:30',
+        'Sáng thứ Hai mở nắp phin nhôm ủ 40 giây, nước cốt Robusta Honey S18 sánh kẹo như socola đen, nhâm nhi cùng Điều rang muối vỏ lụa là chuẩn bài tỉnh táo cả sáng!',
+        'Monday morning traditional phin bloom for 40s — syrupy dark-chocolate Robusta Honey S18 paired with Salted Skin-on Cashews.',
+        '/assets/journal/journal_sua_da_culture.jpg',
+        'robusta-honey-s18-250g',
+        'Robusta Honey S18 Đắk Lắk',
+        'Dak Lak Robusta Honey S18',
+        'dieu-rang-muoi-vo-lua',
+        'Điều rang muối vỏ lụa',
+        'Salted Skin-on Cashews',
+        68,
+        '-2 hours',
+      ],
+      [
+        null,
+        'Thảo Nguyên',
+        'ROAR Gold',
+        'Đà Lạt',
+        'Pour-Over V60',
+        '15g / 240ml (1:16)',
+        '92°C',
+        '2:45',
+        'Arabica Cầu Đất CBU rang sáng vừa, rót 3 nhịp tròn đều lên hương hoa cam và hậu ngọt mật ong rất sạch. Ăn kèm Hạt hỗn hợp 5 loại sấy mộc cực hợp vị.',
+        'Cau Dat Arabica CBU medium-light roast poured in 3 pulses — crisp citrus blossom and wild honey finish, paired with Five-Nut & Seed Mix.',
+        '/assets/journal/journal_degassing_bloom.jpg',
+        'arabica-cau-dat-cbu-250g',
+        'Arabica Cầu Đất CBU Washed',
+        'Cau Dat Arabica CBU Washed',
+        'hat-hon-hop-5-loai',
+        'Hạt hỗn hợp 5 loại',
+        'Five-Nut & Seed Mix',
+        54,
+        '-5 hours',
+      ],
+      [
+        adminRow?.id || null,
+        'Quốc Bảo · ROAR Barista',
+        'ROAR Reserve',
+        'Hà Nội',
+        'Espresso',
+        '18g in / 36g out',
+        '93°C',
+        '0:28',
+        'Chiết xuất 9 bar lớp crema hổ phách dày mịn, kéo thành Flat White cực kỳ ngọt béo. Ai thích hậu béo hơn thử kết hợp cùng Mắc ca nứt vỏ size 23–26 nhé!',
+        '9-bar extraction with tiger-striped crema — velvety Flat White with balanced cocoa sweetness, great alongside Cracked In-shell Macadamias.',
+        '/assets/journal/journal_espresso_crema.jpg',
+        'roar-signature-espresso-1kg',
+        'ROAR Signature Espresso Blend',
+        'ROAR Signature Espresso Blend',
+        'mac-ca-nut-vo-size-23-26',
+        'Mắc ca nứt vỏ size 23–26',
+        'Cracked In-shell Macadamias, Size 23–26',
+        49,
+        '-1 day',
+      ],
+      [
+        null,
+        'Lan Phương',
+        'ROAR Silver',
+        'Đà Nẵng',
+        'Espresso',
+        '18g / 150ml sữa yến mạch',
+        '62°C sữa',
+        '0:27',
+        'Tự tập đánh microfoam tại nhà vào cuối tuần, nền espresso Culi S18 giữ hương caramel rất rõ khi hòa sữa yến mạch và Điều nguyên vị tách vỏ.',
+        'Weekend home microfoam practice — Culi S18 espresso base shines through oat milk with roasted caramel notes.',
+        '/assets/journal/journal_latte_art_milk.jpg',
+        'culi-s18-roasted-1kg',
+        'Culi S18 Tuyển Chọn Cao Nguyên',
+        'Highland Selected Culi S18',
+        'dieu-nguyen-vi-tach-vo',
+        'Điều nguyên vị tách vỏ',
+        'Plain Cashew Kernels',
+        41,
+        '-2 days',
+      ],
+      [
+        null,
+        'Hoàng Nam',
+        'ROAR Member',
+        'Cần Thơ',
+        'Cold Brew',
+        '60g / 600ml (1:10)',
+        'Ủ lạnh 5°C',
+        '16 giờ',
+        'Ủ lạnh qua đêm bằng Fine Robusta, sáng rót ra ly đá thêm lát cam vàng thơm nức văn phòng.',
+        '16-hour cold steep with Fine Robusta over clear ice and an orange twist — bright office favorite.',
+        '/assets/journal/journal_anaerobic_ferment.jpg',
+        'fine-robusta-natural-1kg',
+        'Fine Robusta Đắk Lắk Tuyển Chọn',
+        'Dak Lak Fine Robusta Selection',
+        '',
+        '',
+        '',
+        37,
+        '-3 days',
+      ],
+    ];
+    const insertSeedPost = db.prepare(`
+      INSERT INTO community_brew_posts (
+        user_id, author_name, author_avatar_url, author_tier, city, brew_method, ratio, temp_c, brew_time,
+        caption_vi, caption_en, image_url, product_slug, product_name_vi, product_name_en,
+        pairing_slug, pairing_name_vi, pairing_name_en, hearts_count, created_at
+      ) VALUES (?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now', ?))
+    `);
+    for (const p of seedPosts) {
+      insertSeedPost.run(
+        p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8],
+        p[9], p[10], p[11], p[12], p[13], p[14], p[15], p[16], p[17], p[18]
+      );
+    }
+    const firstPost = db.prepare('SELECT id FROM community_brew_posts ORDER BY id ASC LIMIT 1').get() as { id: number } | undefined;
+    if (firstPost) {
+      db.prepare(`
+        INSERT INTO community_brew_comments (post_id, user_id, author_name, author_role, content)
+        VALUES (?, ?, ?, 'admin', ?)
+      `).run(
+        firstPost.id,
+        adminRow?.id || null,
+        'Nguyễn Hoàng Minh · ROAR Head Roaster',
+        'Tỉ lệ 25g/90ml ở 93°C ủ 40 giây là điểm ngọt vàng cho Robusta Honey S18 luôn đó bạn! Cảm ơn bạn đã chia sẻ combo kèm Điều rang muối vỏ lụa cực chuẩn.'
+      );
+    }
+  }
+
+  // Idempotent seed for Ask a Roaster Q&A
+  const qaCount = (db.prepare('SELECT COUNT(*) as c FROM community_qa_questions').get() as { c: number }).c;
+  if (qaCount === 0) {
+    const memberRow = db.prepare("SELECT id, full_name FROM users WHERE role = 'customer' ORDER BY id ASC LIMIT 1").get() as any;
+    const adminRow = db.prepare("SELECT id, full_name FROM users WHERE role = 'admin' ORDER BY id ASC LIMIT 1").get() as any;
+    const q1 = db.prepare(`
+      INSERT INTO community_qa_questions (user_id, author_name, product_slug, product_name_vi, product_name_en, topic, question)
+      VALUES (?, ?, ?, ?, ?, 'brewing', ?)
+    `).run(
+      memberRow?.id || null,
+      memberRow?.full_name || 'Nguyễn Minh Khôi',
+      'robusta-honey-s18-250g',
+      'Robusta Honey S18 Đắk Lắk',
+      'Dak Lak Robusta Honey S18',
+      'Pha phin truyền thống bằng Robusta Honey S18 nên dùng nước bao nhiêu độ và ủ bao lâu để hậu vị ngọt socola mà không bị gắt đắng?'
+    );
+    db.prepare(`
+      INSERT INTO community_qa_answers (question_id, user_id, author_name, is_roaster_official, is_verified_buyer, answer, helpful_count)
+      VALUES (?, ?, ?, 1, 0, ?, 19)
+    `).run(
+      Number(q1.lastInsertRowid),
+      adminRow?.id || null,
+      'Nguyễn Hoàng Minh · ROAR Head Roaster',
+      'Chào bạn! Với Robusta Honey S18 rang Medium-Dark của ROAR, nhiệt độ lý tưởng là 92–94°C (để nước sôi nghỉ khoảng 45 giây). Bạn dùng 25g bột xay cỡ vừa cho phin, rót 30ml ủ nở (bloom) 40–45 giây cho khí CO₂ thoát đều, sau đó châm thêm 60ml nước. Thành phẩm sẽ sánh đậm, ngọt hậu socola đen và cực thơm khi pha sữa đá.'
+    );
+
+    const q2 = db.prepare(`
+      INSERT INTO community_qa_questions (user_id, author_name, product_slug, product_name_vi, product_name_en, topic, question)
+      VALUES (?, ?, ?, ?, ?, 'pairing', ?)
+    `).run(
+      null,
+      'Lê Hoàng Anh',
+      'dieu-rang-muoi-vo-lua',
+      'Điều rang muối vỏ lụa',
+      'Salted Skin-on Cashews',
+      'Điều rang muối vỏ lụa ROAR giữ được độ giòn bao lâu sau khi mở túi zip, và kết hợp với dòng cà phê nào là ngon nhất?'
+    );
+    db.prepare(`
+      INSERT INTO community_qa_answers (question_id, user_id, author_name, is_roaster_official, is_verified_buyer, answer, helpful_count)
+      VALUES (?, ?, ?, 1, 0, ?, 14)
+    `).run(
+      Number(q2.lastInsertRowid),
+      adminRow?.id || null,
+      'ROAR Specialty Roastery Team',
+      'Túi zip khóa khí của ROAR giúp hạt giữ độ giòn béo chuẩn vị 14–21 ngày sau khi mở nếu kéo kín miệng túi và để nơi khô mát. Vị mặn nhẹ của lớp vỏ lụa rang củi cực kỳ bắt cặp với Arabica Cầu Đất Pour-Over (tôn vị ngọt thanh) hoặc Robusta Honey S18 sữa đá (cân bằng vị béo).'
+    );
+
+    const q3 = db.prepare(`
+      INSERT INTO community_qa_questions (user_id, author_name, product_slug, product_name_vi, product_name_en, topic, question)
+      VALUES (?, ?, ?, ?, ?, 'storage', ?)
+    `).run(
+      null,
+      'Trần Gia Huy',
+      'arabica-cau-dat-cbu-250g',
+      'Arabica Cầu Đất CBU Washed',
+      'Cau Dat Arabica CBU Washed',
+      'Cà phê hạt mới rang từ xưởng ROAR nên để nghỉ (degas) bao nhiêu ngày trước khi pha Espresso hoặc V60?'
+    );
+    db.prepare(`
+      INSERT INTO community_qa_answers (question_id, user_id, author_name, is_roaster_official, is_verified_buyer, answer, helpful_count)
+      VALUES (?, ?, ?, 1, 0, ?, 11)
+    `).run(
+      Number(q3.lastInsertRowid),
+      adminRow?.id || null,
+      'Nguyễn Hoàng Minh · ROAR Head Roaster',
+      'Cho Pour-Over V60 hoặc Phin: thưởng thức ngon nhất từ ngày thứ 4 đến ngày thứ 35 sau ngày rang. Cho máy Espresso áp suất 9 bar: nên để hạt degas 7–10 ngày để lớp crema ổn định, không bị kênh dòng (channeling) và hương hoa quả bung mở trọn vẹn nhất.'
+    );
+  }
+
+  // Idempotent seed for ROAR Community Events & Cupping Workshops
+  const eventCount = (db.prepare('SELECT COUNT(*) as c FROM community_events').get() as { c: number }).c;
+  if (eventCount === 0) {
+    const insEvt = db.prepare(`
+      INSERT INTO community_events (
+        slug, title_vi, title_en, summary_vi, summary_en, event_type, event_date, event_time,
+        location_vi, location_en, host_name, image_url, capacity, points_reward, arena_link
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    insEvt.run(
+      'roar-cupping-cau-dat-dak-lak',
+      'Public Cupping: Đối Chiếu Arabica Cầu Đất & Fine Robusta Đắk Lắk',
+      'Public Cupping: Cau Dat Arabica vs. Dak Lak Fine Robusta',
+      'Trải nghiệm thử nếm mù chuẩn SCA 5 lô cà phê mùa vụ mới cùng Q-Grader Nguyễn Hoàng Minh. Tặng kèm túi thử 100g & +25 điểm ROAR khi check-in.',
+      'Blind SCA cupping of 5 fresh-harvest lots led by Q-Grader Nguyen Hoang Minh. Includes 100g tasting pack & +25 ROAR pts on check-in.',
+      'cupping',
+      '2026-12-12',
+      '09:00 – 11:30',
+      'ROAR Flagship Lab · Quận 1, TP. Hồ Chí Minh',
+      'ROAR Flagship Lab · District 1, Ho Chi Minh City',
+      'Nguyễn Hoàng Minh · Q-Grader',
+      '/assets/journal/journal_degassing_bloom.jpg',
+      24,
+      25,
+      ''
+    );
+    insEvt.run(
+      'workshop-phin-va-hat-dinh-duong',
+      'Workshop Pha Phin Chuẩn Vị & Pairing Hạt, Trái Cây Sấy, Cacao',
+      'Vietnamese Phin Mastery & Nuts / Cacao Pairing Workshop',
+      'Học cách kiểm soát tỉ lệ chiết xuất phin nhôm, độ mịn xay và nghệ thuật kết hợp cà phê với Điều rang muối, Mắc ca nứt vỏ và Cacao nguyên chất.',
+      'Master phin extraction ratios, grind sizing, and food pairing with Salted Cashews, In-shell Macadamias, and pure Cacao.',
+      'workshop',
+      '2026-12-19',
+      '14:30 – 17:00',
+      'ROAR Showroom · Quận 3, TP. Hồ Chí Minh',
+      'ROAR Showroom · District 3, Ho Chi Minh City',
+      'Quốc Bảo · Lead Barista',
+      '/assets/journal/journal_sua_da_culture.jpg',
+      20,
+      25,
+      ''
+    );
+    insEvt.run(
+      'roar-cafe-arena-night',
+      'Đêm Đấu Trường Quán ROAR Café Arena — Săn Ly Miễn Phí & Quà Hạt',
+      'ROAR Café Arena Live Night — Win Free Drinks & Nut Packs',
+      'Quét QR vào phòng đấu trực tiếp trên màn hình lớn TV tại quán! Top 3 bảng xếp hạng nhận ngay ly Signature & combo Hạt dinh dưỡng ROAR.',
+      'Scan QR to battle live on our showroom TV leaderboard! Top 3 players take home Signature drinks & ROAR Nut combos.',
+      'arena',
+      '2026-12-20',
+      '19:00 – 21:30',
+      'ROAR Flagship & Online Live Arena',
+      'ROAR Flagship & Online Live Arena',
+      'ROAR Community Host',
+      '/assets/journal/journal_espresso_crema.jpg',
+      50,
+      30,
+      '/cafe-arena'
+    );
+    insEvt.run(
+      'online-pour-over-cacao-clinic',
+      'Livestream Barista Clinic: Chỉnh Lỗi Pha V60 & Công Thức Cacao Nóng Tại Nhà',
+      'Online Barista Clinic: Dialing V60 & Artisanal Hot Cacao at Home',
+      'Phiên hỏi đáp trực tuyến giải mã chiết xuất chua/đắng khi pha V60 tại nhà và hướng dẫn pha Cacao nguyên chất sánh mịn trong 3 phút.',
+      'Live interactive session troubleshooting home V60 extractions plus a 3-minute velvety artisanal cacao recipe.',
+      'online',
+      '2026-12-26',
+      '20:00 – 21:15',
+      'Trực tuyến qua ROAR Community & Livestream',
+      'Online via ROAR Community & Livestream',
+      'Nguyễn Hoàng Minh & ROAR Baristas',
+      '/assets/journal/journal_latte_art_milk.jpg',
+      100,
+      20,
+      ''
+    );
+  }
+
 
   // Idempotent Gift Voucher products (50k, 100k, 500k, 1,000,000 VND)
   const giftVouchers = [
@@ -2529,24 +3084,33 @@ function seedInitialData(): void {
     db.exec('ALTER TABLE journal_articles ADD COLUMN cms_edited INTEGER NOT NULL DEFAULT 0');
   }
 
-  // Idempotent full 50-node Journal Curriculum (B001–B050) from Batch A & Batch B seeds
-  const extraJournalArticles = [...JOURNAL_SEEDS_BATCH_A, ...JOURNAL_SEEDS_BATCH_B];
+  // Idempotent full 80-node Journal Curriculum (B001–B080) from Batch A, B, C1 & C2 seeds
+  const extraJournalArticles = [
+    ...JOURNAL_SEEDS_BATCH_A,
+    ...JOURNAL_SEEDS_BATCH_B,
+    ...JOURNAL_SEEDS_BATCH_C1,
+    ...JOURNAL_SEEDS_BATCH_C2,
+  ];
 
-  const checkJournal = db.prepare('SELECT id, content_vi, author, cms_edited FROM journal_articles WHERE slug = ?');
+  const checkJournal = db.prepare(
+    'SELECT id, content_vi, author, cms_edited, image_key, gallery_json, chart_type FROM journal_articles WHERE slug = ?'
+  );
   const insertJournal = db.prepare(`
-    INSERT INTO journal_articles (slug, category, tags_json, title_vi, title_en, excerpt_vi, excerpt_en, content_vi, content_en, author, read_minutes, image_key, published)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+    INSERT INTO journal_articles (slug, category, tags_json, title_vi, title_en, excerpt_vi, excerpt_en, content_vi, content_en, author, read_minutes, image_key, gallery_json, chart_type, published)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
   `);
   const updateJournal = db.prepare(`
     UPDATE journal_articles
-    SET category = ?, tags_json = ?, title_vi = ?, title_en = ?, excerpt_vi = ?, excerpt_en = ?, content_vi = ?, content_en = ?, author = ?, read_minutes = ?, image_key = ?, published = 1
+    SET category = ?, tags_json = ?, title_vi = ?, title_en = ?, excerpt_vi = ?, excerpt_en = ?, content_vi = ?, content_en = ?, author = ?, read_minutes = ?, image_key = ?, gallery_json = ?, chart_type = ?, published = 1
     WHERE id = ?
   `);
 
   for (const a of extraJournalArticles) {
     const existing = checkJournal.get(a.slug) as
-      | { id: number; content_vi?: string; author?: string; cms_edited?: number }
+      | { id: number; content_vi?: string; author?: string; cms_edited?: number; image_key?: string; gallery_json?: string; chart_type?: string }
       | undefined;
+    const galleryJson = JSON.stringify(a.gallery || []);
+    const chartType = a.chartType || '';
     if (!existing) {
       insertJournal.run(
         a.slug,
@@ -2560,12 +3124,18 @@ function seedInitialData(): void {
         a.contentEn,
         a.author,
         a.readMinutes,
-        a.imageKey
+        a.imageKey,
+        galleryJson,
+        chartType
       );
     } else if (
       Number(existing.cms_edited || 0) !== 1 &&
       (!String(existing.content_vi || '').includes('](') ||
-        (String(existing.author || '').startsWith('ROAR') && String(existing.content_vi || '') !== a.contentVi))
+        String(existing.image_key || '').endsWith('.svg') ||
+        String(existing.gallery_json || '').includes('.svg') ||
+        (String(existing.author || '').startsWith('ROAR') &&
+          (String(existing.content_vi || '') !== a.contentVi ||
+            ((a.gallery?.length || 0) > 0 && (!existing.gallery_json || existing.gallery_json === '[]' || existing.gallery_json !== galleryJson)))))
     ) {
       // Sync expanded official ROAR seed articles cleanly while NEVER overwriting CMS-edited articles
       updateJournal.run(
@@ -2580,6 +3150,8 @@ function seedInitialData(): void {
         a.author,
         a.readMinutes,
         a.imageKey,
+        (a.gallery?.length || 0) > 0 ? galleryJson : existing.gallery_json || '[]',
+        chartType || existing.chart_type || '',
         existing.id
       );
     }
@@ -4410,7 +4982,7 @@ function runIncrementalMigrations(): void {
     insertEditorialAsset.run(asset.filename, asset.url, asset.title, asset.altText, sizeBytes);
   }
 
-  // 11c. Diversify cover images across all 50 Coffee Journal articles (max 2 uses/image; never overwrites cms_edited rows)
+  // 11c. Assign 80/80 100% unique real-photo cover images across all Coffee Journal articles (B001–B080; never overwrites cms_edited rows)
   const diverseJournalImageMap: Record<string, string> = {
     'understanding-cbu-washed-process-in-vietnam': 'journal_cbu_washed',
     'culi-peaberry-morphology-explained': 'journal_culi_peaberry',
@@ -4422,9 +4994,9 @@ function runIncrementalMigrations(): void {
     '7-ca-tinh-roar-va-gu-thuong-thuc-cua-ban': 'journal_tasting_archetypes',
     'van-hoa-cold-brew-va-qua-tang-ca-phe-cao-cap': 'journal_coldbrew_gifting',
     'nhiet-do-va-do-am-len-men-hat-nhan-xanh': 'journal_defect_sorting',
-    'quy-trinh-tach-vo-xat-nhot-cbu-khep-kin': 'journal_cbu_washed',
+    'quy-trinh-tach-vo-xat-nhot-cbu-khep-kin': 'green_robusta_cbu',
     'robusta-tr4-tr9-va-arabica-catimor-bourbon-viet-nam': 'product_robusta_house',
-    'tieu-chuan-sang-s14-s16-s18-trong-thuong-mai': 'journal_defect_sorting',
+    'tieu-chuan-sang-s14-s16-s18-trong-thuong-mai': 'robusta_s18_beans',
     'ty-le-bloom-chiet-xuat-va-can-bang-do-chua-ngot': 'journal_degassing_bloom',
     'kien-truc-tang-huong-espresso-crema-va-ristretto': 'journal_espresso_crema',
     'phan-ung-maillard-va-first-crack-trong-rang-ca-phe': 'product_roasting_drum_clean',
@@ -4434,34 +5006,65 @@ function runIncrementalMigrations(): void {
     'hanh-trinh-ca-phe-tu-ethiopia-den-viet-nam': 'journal_ethiopia_heritage',
     'cay-ca-phe-cau-tao-sinh-truong-va-vong-doi': 'journal_coffee_botany',
     'arabica-robusta-va-nhung-loai-ca-phe-tren-the-gioi': 'product_arabica_selection',
-    'ban-do-ca-phe-the-gioi-cac-quoc-gia-va-vung-trong': 'journal_ethiopia_heritage',
-    'do-cao-vung-trong-va-cac-giong-ca-phe-tren-the-gioi': 'journal_caudat_arabica',
-    'tu-hoa-den-hat-hanh-trinh-hinh-thanh-chat-luong': 'journal_coffee_botany',
+    'ban-do-ca-phe-the-gioi-cac-quoc-gia-va-vung-trong': 'green_arabica_honey',
+    'do-cao-vung-trong-va-cac-giong-ca-phe-tren-the-gioi': 'arabica_s18_cbu_beans',
+    'tu-hoa-den-hat-hanh-trinh-hinh-thanh-chat-luong': 'green_culi_natural',
     'giai-ma-huong-vi-ca-phe-tu-huong-thom-den-hau-vi': 'journal_cupping_lab',
     'mua-vu-ca-phe-thu-hoach-chon-loc-va-chat-luong': 'hero_highland_harvest_banner',
     'nguoi-trong-ca-phe-nen-tang-cua-mot-ly-ca-phe-tot': 'journal_farmer_harvest',
     'loi-hat-ca-phe-nhan-xanh-nhin-hat-doan-chat-luong': 'product_green_coffee_beans',
-    'cupping-cach-chuyen-gia-danh-gia-chat-luong-ca-phe': 'journal_cupping_lab',
-    'light-medium-dark-roast-ba-cap-do-rang-khac-nhau-the-nao': 'journal_roast_degrees',
-    'ca-phe-sau-khi-rang-degassing-co2-va-thoi-diem-pha': 'journal_degassing_bloom',
+    'cupping-cach-chuyen-gia-danh-gia-chat-luong-ca-phe': 'merch_roar_mug',
+    'light-medium-dark-roast-ba-cap-do-rang-khac-nhau-the-nao': 'roasted_dam_bold',
+    'ca-phe-sau-khi-rang-degassing-co2-va-thoi-diem-pha': 'roar_bean_arabica_cbu',
     'nghe-thuat-phoi-tron-ca-phe-tao-nen-mot-ban-sac': 'product_signature_reserve',
     'ca-phe-sua-da-bieu-tuong-van-hoa-ca-phe-viet': 'journal_sua_da_culture',
-    'doc-vi-ca-phe-huong-vi-body-va-hau-vi-trong-thuc-hanh': 'journal_tasting_archetypes',
+    'doc-vi-ca-phe-huong-vi-body-va-hau-vi-trong-thuc-hanh': 'roasted_arabica_selection',
     'anaerobic-carbonic-maceration-va-phuong-phap-so-che-moi': 'journal_anaerobic_ferment',
     'bao-quan-ca-phe-nhan-xanh-tu-kho-hang-den-on-dinh-lau-dai': 'journal_green_warehouse',
-    'ma-tran-rang-ca-phe-giong-so-che-va-chien-luoc-nhiet': 'journal_s18_roastery',
-    'tu-hat-den-tach-kiem-soat-chat-luong-sau-rang': 'journal_espresso_crema',
+    'ma-tran-rang-ca-phe-giong-so-che-va-chien-luoc-nhiet': 'roasted_signature_reserve',
+    'tu-hat-den-tach-kiem-soat-chat-luong-sau-rang': 'roasted_espresso_gold',
     'phoi-tron-robusta-va-arabica-khoa-hoc-cua-su-can-bang': 'hero_signature_reserve_banner',
     'xay-dung-dai-san-pham-ca-phe-tu-nguyen-lieu-den-khau-vi': 'journal_commodity_exchange',
     'nuoc-pha-ca-phe-do-cung-khoang-chat-va-huong-vi': 'journal_water_chemistry',
     'tu-ca-phe-den-den-ca-phe-sua-cach-can-bang-huong-vi': 'journal_latte_art_milk',
-    'chuoi-gia-tri-ca-phe-tu-nong-dan-den-nguoi-thuong-thuc': 'journal_farmer_harvest',
+    'chuoi-gia-tri-ca-phe-tu-nong-dan-den-nguoi-thuong-thuc': 'contact_icon_export_chill',
     'truy-xuat-nguon-goc-minh-bach-hanh-trinh-hat-ca-phe': 'journal_traceability_lot',
     'ca-phe-ben-vung-nuoc-dat-khi-hau-va-sinh-ke': 'journal_sustainable_farm',
-    'bien-doi-khi-hau-va-tuong-lai-vung-trong-ca-phe': 'journal_climate_highlands',
-    'thi-truong-ca-phe-tu-gia-hang-hoa-den-gia-tri-thuong-hieu': 'journal_commodity_exchange',
+    'bien-doi-khi-hau-va-tuong-lai-vung-trong-ca-phe': 'green_arabica_natural',
+    'thi-truong-ca-phe-tu-gia-hang-hoa-den-gia-tri-thuong-hieu': 'contact_roastery_hero_chill',
     'tuong-lai-ca-phe-viet-nam-chat-luong-cong-nghe-va-ban-sac': 'hero_roar_coffee',
     'roar-coffee-khoi-ban-linh-dam-chat-rieng': 'product_brewing_ritual',
+    // Pillar 11–14 (B051–B080)
+    'co-xay-va-luoi-xay-flat-burr-vs-conical-burr': 'journal_burr_grinder',
+    'moka-pot-khoa-hoc-ap-suat-hoi-va-cach-pha-khong-khet': 'journal_moka_aeropress',
+    'aeropress-standard-va-inverted-cong-thuc-da-nang': 'studio_roar_phin',
+    'syphon-ca-phe-chan-khong-va-nghe-thuat-nhiet-dong-luc': 'journal_syphon_pourover',
+    'kalita-wave-vs-hario-v60-va-chemex-chon-pheu-pour-over': 'product_owl_roast',
+    'french-press-ngam-u-sach-can-va-toi-uu-body': 'journal_french_press_lab',
+    'ca-phe-phin-giay-drip-bag-khoa-hoc-chiet-xuat-10g': 'drip_gu_viet_box10',
+    'tds-extraction-yield-va-khuc-xa-ke-trong-pha-che': 'studio_roar_mug',
+    'channeling-wdt-rdt-va-ky-thuat-nen-puck-espresso': 'roasted_espresso',
+    'pre-infusion-va-ap-suat-6-bar-vs-9-bar-trong-espresso': 'roar_espresso_pack',
+    'nhiet-do-nuoc-pha-ca-phe-cho-light-medium-va-dark-roast': 'roar_espresso_gold_pack',
+    'khoa-hoc-caffeine-adenosine-va-thoi-diem-vang-uong-ca-phe': 'merch_roar_thermos',
+    'ca-phe-va-hieu-suat-the-thao-chay-bo-tap-luyen': 'snacks_granola_bars',
+    'chat-chong-oxy-hoa-chlorogenic-acid-va-polyphenol-ca-phe': 'green_arabica_cbu',
+    'uong-ca-phe-khong-bi-say-con-cao-va-cach-can-bang-da-day': 'instant_gold_chill',
+    'ca-phe-decaf-swiss-water-va-co2-sieu-toi-han': 'green_culi_cbu',
+    'ket-hop-ca-phe-va-hat-dinh-duong-can-bang-nang-luong': 'nuts_cafe_pairing_flight_roar',
+    'ca-phe-muoi-hue-hoa-hoc-vi-man-lam-diu-vi-dang': 'instant_salted_coffee_chill',
+    'ca-phe-trung-ha-noi-ky-thuat-danh-bong-khong-tanh': 'journal_egg_coffee_hanoi',
+    'bac-xiu-sai-gon-ty-le-ba-tang-sua-va-ban-sac-cho-lon': 'instant_3in1_box_chill',
+    'cold-brew-nitro-va-u-lanh-trai-cay-nhiet-doi': 'snacks_dried_mango',
+    'dirty-espresso-nghe-thuat-soc-nhiet-sua-lanh-va-ristretto': 'journal_dirty_nitro_coffee',
+    'cacao-mocha-phoi-hop-bot-cacao-nguyen-chat-va-espresso': 'cacao_pure_powder',
+    'bao-quan-ca-phe-rang-xay-van-1-chieu-oxy-hoa-va-do-am': 'roar_dam_bold_pack',
+    'bao-tri-ve-sinh-may-pha-espresso-va-may-xay-giu-huong-sach': 'contact_icon_horeca_chill',
+    'tinh-cost-cogs-mot-ly-ca-phe-chuan-cho-chu-quan-moi-mo': 'contact_icon_retail_chill',
+    'fine-robusta-vs-specialty-arabica-chon-hat-cho-menu-signature': 'robusta_s18_cbu_beans',
+    'giong-ca-phe-quy-geisha-pacamara-typica-va-liberica-mit': 'culi_s18_beans',
+    'doc-nhan-bao-bi-ca-phe-chuyen-nghiep-agtron-ngay-rang-coa': 'roar_signature_reserve_pack',
+    'mo-hinh-rang-gia-cong-oem-va-xay-dung-thuong-hieu-ca-phe-rieng': 'product_dragon_roast',
   };
   const updateJournalImgIfNotEdited = db.prepare(
     'UPDATE journal_articles SET image_key = ? WHERE slug = ? AND COALESCE(cms_edited, 0) = 0 AND image_key != ?'
@@ -5612,297 +6215,6 @@ function runIncrementalMigrations(): void {
         });
         if (bannerChanged) {
           db.prepare("UPDATE site_settings SET value = ? WHERE key = 'cms_category_banners_json'").run(JSON.stringify(nextBanners));
-        }
-      }
-    } catch {
-      // ignore invalid JSON
-    }
-  }
-
-  // Idempotent seed for Hạt, Đồ ăn nhẹ & Cacao (22 products, 44 variants) keyed by SKU
-  const findNutsBySku = db.prepare('SELECT id FROM products WHERE sku = ? OR slug = ?');
-  const insertNutsProduct = db.prepare(`
-    INSERT INTO products (
-      slug, sku, barcode, category, sub_category,
-      name_vi, name_en, subtitle_vi, subtitle_en,
-      description_vi, description_en, coffee_type,
-      blend_summary_vi, blend_summary_en, blend_public,
-      roast_profile_vi, roast_profile_en, tasting_notes_vi, tasting_notes_en,
-      brewing_methods_json, variants_json, pricing_tiers_json, packaging_options_json,
-      price_vnd, price_usd, inventory, low_stock_threshold, moq, status, is_demo_data,
-      mascot_slug, screen_size, processing_method, origin_region,
-      harvest_year, moisture_content, density, defect_info, grading_spec,
-      image_key, gallery_images_json, featured
-    ) VALUES (
-      ?, ?, ?, ?, ?,
-      ?, ?, ?, ?,
-      ?, ?, ?,
-      '', '', 1,
-      '', '', '', '',
-      '[]', ?, '[]', ?,
-      ?, ?, ?, 10, '1', 'active', 0,
-      '', ?, '', '',
-      '', '', '', '', ?,
-      ?, '[]', ?
-    )
-  `);
-
-  const LEGACY_NUTS_IMAGE_KEYS = new Set([
-    'nut_cashew_salted_skin_on',
-    'nut_cashew_plain_kernels',
-    'nut_macadamia_inshell',
-    'nut_five_mix',
-    'snack_nut_granola',
-    'cacao_powder_roar',
-    'roar_brand_cashew_pouch',
-    'roar_brand_macadamia_pouch',
-    'roar_brand_mixed_nuts_pouch',
-  ]);
-
-  const updateLegacyNutsBranding = db.prepare(`
-    UPDATE products
-    SET image_key = ?, subtitle_vi = ?, subtitle_en = ?, description_vi = ?, description_en = ?
-    WHERE id = ?
-  `);
-
-  const seedNutsTx = db.transaction(() => {
-    NUTS_SNACKS_CATALOG.forEach((item, idx) => {
-      const existing = db
-        .prepare('SELECT id, image_key FROM products WHERE sku = ? OR slug = ? LIMIT 1')
-        .get(item.sku, item.slug) as { id: number; image_key?: string } | undefined;
-      if (existing) {
-        if ((!existing.image_key || LEGACY_NUTS_IMAGE_KEYS.has(existing.image_key)) && existing.image_key !== item.imageKey) {
-          updateLegacyNutsBranding.run(
-            item.imageKey,
-            item.subtitleVi,
-            item.subtitleEn,
-            item.descriptionVi,
-            item.descriptionEn,
-            existing.id
-          );
-        }
-        return;
-      }
-      const defaultVariant = item.variants[0];
-      const totalInventory = item.variants.reduce((sum, v) => sum + Math.max(0, Number(v.inventory || 0)), 0);
-      const packagingLabels = item.variants.map((v) => v.packagingLabelVi);
-      const gradingSpec = [item.sizeGrade, item.shellNoteVi].filter(Boolean).join(' · ');
-
-      insertNutsProduct.run(
-        item.slug,
-        item.sku,
-        generateEan13Barcode(9500 + idx + 1),
-        NUTS_SNACKS_CATEGORY_KEY,
-        item.subCategory,
-        item.nameVi,
-        item.nameEn,
-        item.subtitleVi,
-        item.subtitleEn,
-        item.descriptionVi,
-        item.descriptionEn,
-        item.subCategory,
-        JSON.stringify(item.variants),
-        JSON.stringify(packagingLabels),
-        defaultVariant.priceVnd,
-        defaultVariant.priceUsd,
-        totalInventory,
-        item.sizeGrade || '',
-        gradingSpec,
-        item.imageKey,
-        item.featured
-      );
-    });
-  });
-  seedNutsTx();
-
-  // One-time idempotent activation: open all 22 nuts_snacks_cacao SKUs & 44 variants for immediate sale
-  const ACTIVATE_NUTS_MIGRATION_ID = 'v2026_12_03_activate_nuts_snacks_inventory';
-  const alreadyActivatedNuts = db
-    .prepare('SELECT id FROM schema_migrations WHERE id = ?')
-    .get(ACTIVATE_NUTS_MIGRATION_ID) as { id: string } | undefined;
-  if (!alreadyActivatedNuts) {
-    const updateNutsStockStmt = db.prepare(`
-      UPDATE products
-      SET variants_json = ?, inventory = ?, status = 'active'
-      WHERE id = ?
-    `);
-    const insertRestockLogStmt = db.prepare(`
-      INSERT INTO inventory_logs (product_id, sku, product_name, delta, previous_qty, new_qty, reason, note, actor_email)
-      VALUES (?, ?, ?, ?, ?, ?, 'restock', ?, 'system@roarcoffee.vn')
-    `);
-    const activateNutsTx = db.transaction(() => {
-      for (const item of NUTS_SNACKS_CATALOG) {
-        const row = db
-          .prepare('SELECT id, sku, name_vi, variants_json, inventory, status FROM products WHERE sku = ? OR slug = ? LIMIT 1')
-          .get(item.sku, item.slug) as
-          | { id: number; sku: string; name_vi: string; variants_json: string; inventory: number; status: string }
-          | undefined;
-        if (!row) continue;
-        let currentVariants: any[] = [];
-        try {
-          const parsed = JSON.parse(row.variants_json || '[]');
-          if (Array.isArray(parsed)) currentVariants = parsed;
-        } catch {
-          currentVariants = [];
-        }
-        const seedBySku = new Map(item.variants.map((v) => [v.sku, v]));
-        let changed = false;
-        const upgradedVariants =
-          currentVariants.length > 0
-            ? currentVariants.map((v) => {
-                const seedVar = seedBySku.get(String(v?.sku || ''));
-                const curQty = Math.max(0, Number(v?.inventory || 0));
-                const curStatus = String(v?.status || 'active').toLowerCase();
-                if (seedVar && (curStatus === 'pending_stock' || (curStatus === 'out_of_stock' && curQty === 0) || curQty === 0)) {
-                  changed = true;
-                  return {
-                    ...v,
-                    inventory: seedVar.inventory,
-                    status: 'active',
-                  };
-                }
-                return v;
-              })
-            : item.variants;
-
-        const newTotalInventory = upgradedVariants.reduce(
-          (sum, v) => sum + Math.max(0, Number(v?.inventory || 0)),
-          0
-        );
-        if (changed || row.inventory !== newTotalInventory || row.status !== 'active') {
-          const prevQty = Math.max(0, Number(row.inventory || 0));
-          updateNutsStockStmt.run(JSON.stringify(upgradedVariants), newTotalInventory, row.id);
-          if (newTotalInventory > prevQty) {
-            insertRestockLogStmt.run(
-              row.id,
-              row.sku,
-              row.name_vi,
-              newTotalInventory - prevQty,
-              prevQty,
-              newTotalInventory,
-              'Nhập kho mở bán toàn bộ danh mục Hạt, Đồ ăn nhẹ & Cacao (44 biến thể sẵn sàng bán)'
-            );
-          }
-        }
-      }
-      db.prepare('INSERT OR IGNORE INTO schema_migrations (id, version, description) VALUES (?, ?, ?)').run(
-        ACTIVATE_NUTS_MIGRATION_ID,
-        20261203,
-        'Activate all 22 nuts_snacks_cacao SKUs and 44 variants with opening stock for immediate sale'
-      );
-    });
-    activateNutsTx();
-  }
-
-  // Upgrade saved category banner imageUrl for nuts_snacks_cacao if still pointing to legacy unbranded image
-  const savedBannersNutsRow = db
-    .prepare("SELECT value FROM site_settings WHERE key = 'cms_category_banners_json'")
-    .get() as { value: string } | undefined;
-  if (savedBannersNutsRow?.value) {
-    try {
-      const parsedBanners = JSON.parse(savedBannersNutsRow.value);
-      if (Array.isArray(parsedBanners)) {
-        let bannerChanged = false;
-        for (const b of parsedBanners) {
-          if (
-            b &&
-            b.categoryKey === NUTS_SNACKS_CATEGORY_KEY &&
-            LEGACY_NUTS_IMAGE_KEYS.has(String(b.imageUrl || '')) &&
-            b.imageUrl !== 'roar_brand_mixed_nuts_pouch'
-          ) {
-            b.imageUrl = 'roar_brand_mixed_nuts_pouch';
-            bannerChanged = true;
-          }
-        }
-        if (bannerChanged) {
-          db.prepare("UPDATE site_settings SET value = ? WHERE key = 'cms_category_banners_json'").run(
-            JSON.stringify(parsedBanners)
-          );
-        }
-      }
-    } catch {
-      // Ignore malformed JSON
-    }
-  }
-
-  // Ensure saved CMS menus include Hạt, Đồ ăn nhẹ & Cacao in header_quickbar and product mega-menu
-  const savedMenusNutsRow = db.prepare("SELECT value FROM site_settings WHERE key = 'cms_menus_json'").get() as { value: string } | undefined;
-  if (savedMenusNutsRow?.value) {
-    try {
-      const parsedMenus = JSON.parse(savedMenusNutsRow.value);
-      if (Array.isArray(parsedMenus)) {
-        let changed = false;
-        if (!parsedMenus.some((m: any) => m?.location === 'header_quickbar' && m?.path === NUTS_SNACKS_CATEGORY_META.route)) {
-          const pepperIdx = parsedMenus.findIndex((m: any) => m?.location === 'header_quickbar' && m?.path === '/coffee/pepper');
-          const nutsQuick = {
-            id: 'qb-nuts-snacks-cacao',
-            location: 'header_quickbar',
-            labelVi: NUTS_SNACKS_CATEGORY_META.nameVi,
-            labelEn: NUTS_SNACKS_CATEGORY_META.nameEn,
-            path: NUTS_SNACKS_CATEGORY_META.route,
-            visible: true,
-          };
-          if (pepperIdx >= 0) {
-            parsedMenus.splice(pepperIdx + 1, 0, nutsQuick);
-          } else {
-            parsedMenus.push(nutsQuick);
-          }
-          changed = true;
-        }
-        const coffeeMenu = parsedMenus.find((m: any) => m?.location === 'header' && m?.id === 'm-coffee');
-        if (coffeeMenu && Array.isArray(coffeeMenu.children) && !coffeeMenu.children.some((c: any) => c?.path === NUTS_SNACKS_CATEGORY_META.route)) {
-          coffeeMenu.children.push(
-            {
-              id: 'm-nuts-dm',
-              labelVi: 'Điều rang muối vỏ lụa',
-              labelEn: 'Salted Skin-on Cashews',
-              path: '/product/dieu-rang-muoi-vo-lua',
-              groupVi: NUTS_SNACKS_CATEGORY_META.nameVi,
-              groupEn: NUTS_SNACKS_CATEGORY_META.nameEn,
-              visible: true,
-            },
-            {
-              id: 'm-nuts-dn',
-              labelVi: 'Điều nguyên vị tách vỏ',
-              labelEn: 'Plain Cashew Kernels',
-              path: '/product/dieu-nguyen-vi-tach-vo',
-              groupVi: NUTS_SNACKS_CATEGORY_META.nameVi,
-              groupEn: NUTS_SNACKS_CATEGORY_META.nameEn,
-              visible: true,
-            },
-            {
-              id: 'm-nuts-mv23',
-              labelVi: 'Mắc ca nứt vỏ size 23–26',
-              labelEn: 'Cracked In-shell Macadamias, Size 23–26',
-              path: '/product/mac-ca-nut-vo-size-23-26',
-              groupVi: NUTS_SNACKS_CATEGORY_META.nameVi,
-              groupEn: NUTS_SNACKS_CATEGORY_META.nameEn,
-              visible: true,
-            },
-            {
-              id: 'm-nuts-mx5',
-              labelVi: 'Hạt hỗn hợp 5 loại',
-              labelEn: 'Five-Nut & Seed Mix',
-              path: '/product/hat-hon-hop-5-loai',
-              groupVi: NUTS_SNACKS_CATEGORY_META.nameVi,
-              groupEn: NUTS_SNACKS_CATEGORY_META.nameEn,
-              visible: true,
-            },
-            {
-              id: 'm-nuts-all',
-              labelVi: 'Tất cả Hạt, Đồ ăn nhẹ & Cacao (22 SP) →',
-              labelEn: 'All Nuts, Snacks & Cacao (22 Items) →',
-              path: NUTS_SNACKS_CATEGORY_META.route,
-              groupVi: NUTS_SNACKS_CATEGORY_META.nameVi,
-              groupEn: NUTS_SNACKS_CATEGORY_META.nameEn,
-              highlight: true,
-              visible: true,
-            }
-          );
-          changed = true;
-        }
-        if (changed) {
-          db.prepare("UPDATE site_settings SET value = ? WHERE key = 'cms_menus_json'").run(JSON.stringify(parsedMenus));
         }
       }
     } catch {

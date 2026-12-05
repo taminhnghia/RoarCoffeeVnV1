@@ -106,7 +106,7 @@ When fresh dairy remained scarce in late 19th-century tropical Vietnam, local co
 > **Busy-Morning Option:** Keep [ROAR 3in1 Instant](/product/ca-phe-hoa-tan-3in1-hop-10-goi) or [ROAR Salted Instant Coffee](/product/ca-phe-muoi-hop-10-goi) at your desk for effortless 15-second satisfaction. Also check [B041 — Black Coffee vs. Milk Coffee](/journal/tu-ca-phe-den-den-ca-phe-sua-cach-can-bang-huong-vi).`,
     author: 'ROAR Editorial Desk',
     readMinutes: 5,
-    imageKey: 'journal_phin_ritual',
+    imageKey: 'journal_sua_da_culture',
   },
 
   // B028 (NEW Batch 6)
@@ -162,7 +162,7 @@ Start broad before getting poetic:
 > **Practical Flight:** Taste [Arabica Selection](/product/arabica-selection), [Robusta House Blend](/product/robusta-house-blend), and [Signature Reserve](/product/signature-reserve) side by side—or use our [blind cupping checklist in B018](/journal/cupping-cach-chuyen-gia-danh-gia-chat-luong-ca-phe).`,
     author: 'ROAR Q-Grader Lab',
     readMinutes: 5,
-    imageKey: 'journal_tasting_archetypes',
+    imageKey: 'roasted_arabica_selection',
   },
 
   // B029 (Upgraded Deep Article)
@@ -232,7 +232,7 @@ Transparent roasters publish concrete specifications rather than vague buzzwords
 > **Interactive Matcher:** Use our **"Find Your Coffee"** tool on the [main Journal hub](/journal) or start with [Robusta House Blend](/product/robusta-house-blend).`,
     author: 'ROAR Quality Assurance',
     readMinutes: 6,
-    imageKey: 'journal_tasting_archetypes',
+    imageKey: 'journal_roast_degrees',
   },
 
   // B030 (Upgraded Deep Article)
@@ -348,7 +348,7 @@ First-time tasters of [Robusta S18 CBU](/product/roasted-beans-robusta-s18-cbu) 
 > **Continue Your Study:** Advance to [B032 — Anaerobic & Carbonic Maceration](/journal/anaerobic-carbonic-maceration-va-phuong-phap-so-che-moi) to contrast open-tank washed protocols with sealed fermentation.`,
     author: 'ROAR Quality Control',
     readMinutes: 6,
-    imageKey: 'journal_cbu_washed',
+    imageKey: 'green_robusta_cbu',
   },
 
   // B032 (NEW Batch 7)
@@ -398,7 +398,7 @@ Experimental fermentation cuts both ways: without strict temperature logging, pH
 > **Menu Advice:** Enjoy experimental micro-lots as occasional tasting flights, while anchoring daily mornings and commercial espresso menus on consistent [CBU Washed](/product/roasted-beans-robusta-s18-cbu) and [Honey](/product/roasted-beans-robusta-s18-honey) standards.`,
     author: 'ROAR Processing Lab',
     readMinutes: 5,
-    imageKey: 'journal_coffee_processes',
+    imageKey: 'journal_anaerobic_ferment',
   },
 
   // B033 (Upgraded Deep Article)
@@ -514,7 +514,7 @@ Even flawlessly milled [RO-S18-CBU green coffee](/product/green-ro-s18-cbu) lose
 Proper warehousing preserves the exact specs documented on your [Lot COA (B044)](/journal/truy-xuat-nguon-goc-minh-bach-hanh-trinh-hat-ca-phe) right until drum charge in [B035 — The Coffee Roasting Matrix](/journal/ma-tran-rang-ca-phe-giong-so-che-va-chien-luoc-nhiet).`,
     author: 'ROAR Logistics & QA',
     readMinutes: 5,
-    imageKey: 'product_green_coffee_beans',
+    imageKey: 'journal_green_warehouse',
   },
 
   // B035 (NEW Batch 7)
@@ -566,7 +566,7 @@ Once you grasp [Maillard chemistry (B009)](/journal/phan-ung-maillard-va-first-c
 Even the cleanest software graph still has to earn approval in [B036 — Post-Roast Quality Control](/journal/tu-hat-den-tach-kiem-soat-chat-luong-sau-rang).`,
     author: 'ROAR Roastery Engineering',
     readMinutes: 6,
-    imageKey: 'journal_s18_roastery',
+    imageKey: 'roasted_signature_reserve',
   },
 
   // B036 (NEW Batch 8)
@@ -616,7 +616,7 @@ Ambient factory light shifts from morning to dusk, making visual roast-color che
 Only verified batches advance into one-way degassing pouches for flagship lines such as [Signature Reserve](/product/signature-reserve).`,
     author: 'ROAR Quality Assurance',
     readMinutes: 5,
-    imageKey: 'product_roasting_drum_clean',
+    imageKey: 'roasted_espresso_gold',
   },
 
   // B037 (NEW Batch 8)
@@ -728,7 +728,7 @@ Confusing shoppers with ten near-identical bags creates hesitation rather than d
 > **Fast Discovery Tip:** Filter directly by brew style on the [ROAR Shop](/shop) or test our interactive **"Find Your Coffee"** selector on the [Journal home page](/journal).`,
     author: 'ROAR Product Architecture',
     readMinutes: 6,
-    imageKey: 'hero_roar_coffee',
+    imageKey: 'journal_commodity_exchange',
   },
 
   // B039 (Upgraded Deep Article)
@@ -853,7 +853,7 @@ Even with elite [Arabica S18 CBU](/product/roasted-beans-arabica-s18-cbu) beans 
 > **3-Minute Taste Test:** Brew two identical V60 cups of [Arabica Selection](/product/arabica-selection)—one using low-mineral (~10 ppm) water and one using balanced ~90 ppm spring water—and notice how sweetness and jasmine clarity jump in the mineralized cup. Pair with [B025 — Extraction Levers](/journal/ty-le-bloom-chiet-xuat-va-can-bang-do-chua-ngot).`,
     author: 'ROAR Barista Lab',
     readMinutes: 5,
-    imageKey: 'product_brewing_ritual',
+    imageKey: 'journal_water_chemistry',
   },
 
   // B041 (NEW Batch 9)
@@ -909,7 +909,7 @@ In fresh or condensed milk, **casein proteins** bind astringent coffee polypheno
 > **Biggest Latte Mistake:** Steaming fresh milk past **70°C** scalds milk proteins, killing natural lactose sweetness and leaving flat, cooked flavors regardless of bean quality. Next read [B042 — Barista SOPs](/journal/vietnamese-phin-and-espresso-precision).`,
     author: 'ROAR Barista Lab',
     readMinutes: 6,
-    imageKey: 'journal_phin_espresso',
+    imageKey: 'journal_latte_art_milk',
   },
 
   // B042 (Upgraded Deep Article)
@@ -1019,7 +1019,7 @@ Between crimson cherries ripening in Đắk Lắk or Cầu Đất and the steam 
 > **Shifting Up the Value Curve:** Exporting raw ungraded green coffee traps origins in volatile commodity margins. Investing locally in **CBU/Honey** milling, precision roasting, and distinctive branding like [ROAR COFFEE®](/shop) keeps sustainable value inside Vietnamese coffee regions. Continue to [B044 — Lot Traceability](/journal/truy-xuat-nguon-goc-minh-bach-hanh-trinh-hat-ca-phe).`,
     author: 'ROAR Editorial Research',
     readMinutes: 7,
-    imageKey: 'hero_highland_harvest_banner',
+    imageKey: 'contact_icon_export_chill',
   },
 
   // B044 (NEW Batch 9)
@@ -1077,7 +1077,7 @@ Across global coffee markets—reinforced by frameworks like the EU Deforestatio
 > **ROAR Data-Integrity Pledge:** On every B2B green SKU like [RO-S18-CBU](/product/green-ro-s18-cbu) and [AR-S16-CBU](/product/green-ar-s16-cbu), ROAR never fabricates cupping scores or harvest stats prior to official lot COA sign-off. Continue to [B045 — Sustainable Coffee](/journal/ca-phe-ben-vung-nuoc-dat-khi-hau-va-sinh-ke).`,
     author: 'ROAR Quality Control',
     readMinutes: 6,
-    imageKey: 'product_green_coffee_beans',
+    imageKey: 'journal_traceability_lot',
   },
 
   // B045 (NEW Batch 9)
@@ -1127,7 +1127,7 @@ Across Đắk Lắk and Gia Lai, **black pepper** cultivated beside coffee trees
 > **Shop the Ecosystem:** Discover [ROAR Central Highlands Pepper](/coffee/pepper)—harvested across the very same regenerative basalt farms—and read [B046 — Climate Change & Coffee’s Future](/journal/bien-doi-khi-hau-va-tuong-lai-vung-trong-ca-phe).`,
     author: 'ROAR Agronomy Desk',
     readMinutes: 6,
-    imageKey: 'origin_central_highlands',
+    imageKey: 'journal_sustainable_farm',
   },
 
   // B046 (NEW Batch 10)
@@ -1185,7 +1185,7 @@ Coffee trees react sharply to temperature and rainfall shifts. Studies by *World
 > **Strategic Outlook:** As the world’s top Robusta producer, Vietnam holds an extraordinary natural advantage—provided farms and mills double down on [CBU Washed quality](/product/roasted-beans-robusta-s18-cbu) and regenerative soil care. Advance to [B047 — Vietnam’s Rising Origins](/journal/arabica-tay-bac-son-la-dien-bien-va-mang-den).`,
     author: 'ROAR Agronomy Desk',
     readMinutes: 7,
-    imageKey: 'origin_central_highlands',
+    imageKey: 'green_arabica_natural',
   },
 
   // B047 (Upgraded Deep Article)
@@ -1237,7 +1237,7 @@ For decades, Vietnamese coffee meant two names: Buôn Ma Thuột for volume Robu
 Discover why regional storytelling unlocks higher sustainable margins in [B048 — From Commodity Pricing to Brand Value](/journal/thi-truong-ca-phe-tu-gia-hang-hoa-den-gia-tri-thuong-hieu).`,
     author: 'ROAR Origins Research',
     readMinutes: 6,
-    imageKey: 'journal_caudat_arabica',
+    imageKey: 'journal_climate_highlands',
   },
 
   // B048 (NEW Batch 10)
@@ -1285,7 +1285,7 @@ At the bulk commodity level, green beans trade against two benchmark exchanges: 
 ROAR publishes clear specifications and **5-tier wholesale pricing** upfront across [S18 Whole Beans](/coffee/roasted-beans) while elevating local coffee craftsmanship through [Signature Reserve](/product/signature-reserve). Advance to [B049 — The Future of Vietnamese Coffee](/journal/tuong-lai-ca-phe-viet-nam-chat-luong-cong-nghe-va-ban-sac).`,
     author: 'ROAR Editorial Research',
     readMinutes: 5,
-    imageKey: 'journal_s18_roastery',
+    imageKey: 'contact_roastery_hero_chill',
   },
 
   // B049 (NEW Batch 10)
@@ -1400,6 +1400,6 @@ Knowledge comes alive the moment hot water meets freshly ground beans in your ow
 > **IGNITING COURAGE. DEFINING CHARACTER.** — Thank you for reading **ROAR Coffee Journal B001–B050**. May every cup you brew be clean, balanced, and unmistakably yours.`,
     author: 'ROAR Editorial',
     readMinutes: 6,
-    imageKey: 'hero_signature_reserve_banner',
+    imageKey: 'product_brewing_ritual',
   },
 ];

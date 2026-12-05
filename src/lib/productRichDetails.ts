@@ -13,7 +13,7 @@ import { ROASTED_COLLECTION_DOSSIERS } from './dossiers/roastedCollectionDossier
 import { ROASTED_500G_DOSSIERS } from './dossiers/roasted500gDossiers';
 import { ROASTED_BEANS_DOSSIERS } from './dossiers/roastedBeansDossiers';
 import { PEPPER_DOSSIERS } from './dossiers/pepperDossiers';
-import { NUTS_SNACKS_DOSSIERS } from './dossiers/nutsSnacksDossiers';
+import { NUTS_SNACKS_CACAO_DOSSIERS } from './dossiers/nutsSnacksCacaoDossiers';
 import { buildGiftVoucherDossier, buildGreenBeanDossier } from './dossiers/greenAndVoucherDossiers';
 import { buildMerchandiseDossier, isMerchandiseProduct } from './dossiers/merchandiseDossiers';
 
@@ -723,11 +723,11 @@ const ALL_STATIC_DOSSIERS: Record<string, ProductRichDossier> = {
   ...ROASTED_500G_DOSSIERS,
   ...ROASTED_BEANS_DOSSIERS,
   ...PEPPER_DOSSIERS,
-  ...NUTS_SNACKS_DOSSIERS,
+  ...NUTS_SNACKS_CACAO_DOSSIERS,
 };
 
 /**
- * Resolves the built-in default dossier for any catalog product (all SKUs + safe fallbacks for admin-created products).
+ * Resolves the built-in default dossier for any catalog product (all 87+ SKUs + safe fallbacks for admin-created products).
  */
 export function getDefaultProductRichDossier(product: Product | null | undefined): ProductRichDossier | null {
   if (!product) return null;
@@ -758,7 +758,7 @@ export function getDefaultProductRichDossier(product: Product | null | undefined
     roasted: ROASTED_COLLECTION_DOSSIERS['robusta-house-blend'],
     roasted_beans: ROASTED_BEANS_DOSSIERS['roasted-beans-robusta-s18'],
     pepper: PEPPER_DOSSIERS['tieu-den-xay-45g'],
-    nuts_snacks_cacao: NUTS_SNACKS_DOSSIERS['dieu-rang-muoi-vo-lua'],
+    nuts_snacks_cacao: NUTS_SNACKS_CACAO_DOSSIERS['dieu-rang-muoi-vo-lua'],
   };
 
   const base = fallbackByCategory[product.category] || ROASTED_COLLECTION_DOSSIERS['robusta-house-blend'];

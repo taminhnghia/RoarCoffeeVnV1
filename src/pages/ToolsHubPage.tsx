@@ -35,6 +35,30 @@ const PINNED_STORAGE_KEY = 'roar_pinned_tools_v1';
 const TOOLS_DIRECTORY: ToolDirectoryItem[] = [
   // 1. Người thưởng thức (Drinkers)
   {
+    id: 'combo-builder',
+    role: 'drinker',
+    titleVi: 'Tự Chọn Combo Tiết Kiệm (Mix & Match -10% đến -15%)',
+    titleEn: 'Mix & Match Combo Builder (Save 10%–15%)',
+    descVi: 'Tự phối Cà phê + Hạt dinh dưỡng + Trái cây sấy + Cacao hoặc chọn nhanh 4 bộ gợi ý và tự áp mã ROARCOMBO10/ROARCOMBO15.',
+    descEn: 'Build custom Coffee + Nuts + Dried Fruit + Cacao bundles or load 4 presets with instant 10%–15% tier savings.',
+    to: '/combo-tiet-kiem',
+    categoryVi: 'Tiết kiệm Combo',
+    categoryEn: 'Bundle Builder',
+    keywords: 'combo tiet kiem mix match hat cacao giam 10 15 roarcombo10 roarcombo15',
+  },
+  {
+    id: 'nutrition-planner',
+    role: 'drinker',
+    titleVi: 'Lịch Dinh Dưỡng & Ghép Cặp Cà Phê 7 Ngày',
+    titleEn: '7-Day Nutrition & Smart Coffee Pairing Planner',
+    descVi: 'Tính khẩu phần Hạt dinh dưỡng (g/ngày), Đạm thực vật, Omega-3 & giờ cắt Caffeine theo mục tiêu cá nhân với giỏ mua trọn tuần 1 chạm.',
+    descEn: 'Calculate daily nut grams, plant protein, Omega-3 & safe caffeine curfew with a 1-tap weekly basket.',
+    to: '/dinh-duong-7-ngay',
+    categoryVi: 'Dinh dưỡng & Hạt',
+    categoryEn: 'Nutrition & Pairing',
+    keywords: 'dinh duong 7 ngay nutrition eat clean gym keto me bau omega 3 hat granola cacao',
+  },
+  {
     id: 'coffee-lab',
     role: 'drinker',
     titleVi: 'Coffee Lab · Tìm Gu, Tỉ Lệ Pha & Phối Trộn',

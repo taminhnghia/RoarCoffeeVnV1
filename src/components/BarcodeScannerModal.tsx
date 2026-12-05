@@ -16,6 +16,7 @@ import { type Product, useStore } from '../context/StoreContext';
 import { fetchProductsWithFallback } from '../lib/staticFallback';
 import { MediaImage } from './MediaImage';
 import { loadLocalPassport, saveLocalPassport } from '../lib/growthCloudService';
+import { restoreLoudspeakerAfterCamera } from '../lib/mobileLoudspeakerAudio';
 
 const REGION_STAMP_IDS = ['dak-lak', 'cau-dat', 'dak-ha', 'son-la', 'di-linh', 'pleiku', 'signature-reserve'];
 
@@ -77,6 +78,7 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({ open, 
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((tr) => tr.stop());
       streamRef.current = null;
+      restoreLoudspeakerAfterCamera();
     }
     setCameraActive(false);
   };

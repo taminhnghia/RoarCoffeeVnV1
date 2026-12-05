@@ -65,8 +65,10 @@ const CATEGORY_VI_MAP: Record<string, string> = {
 };
 
 const REASON_VI_MAP: Record<string, string> = {
+  initial_seed: 'Khởi tạo kho ban đầu',
   restock: 'Nhập kho',
   order_deduct: 'Xuất bán đơn hàng',
+  order_cancel_restock: 'Hoàn kho hủy đơn',
   order: 'Xuất bán đơn hàng',
   audit_adjust: 'Kiểm kê điều chỉnh',
   damaged: 'Xuất hao hụt / Hàng mẫu',

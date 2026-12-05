@@ -90,7 +90,6 @@ const FOOTER_DIRECTORY: FooterTopGroup[] = [
           { to: '/coffee/ca-phe-phin-giay', labelVi: 'Cà phê phin giấy', labelEn: 'Drip Bag Coffee' },
           { to: '/coffee/instant', labelVi: 'Cà phê hòa tan', labelEn: 'Instant Coffee' },
           { to: '/coffee/pepper', labelVi: 'Tiêu Tây Nguyên', labelEn: 'Highland Pepper' },
-          { to: '/coffee/hat-do-an-nhe-cacao', labelVi: 'Hạt, Đồ ăn nhẹ & Cacao', labelEn: 'Nuts, Snacks & Cacao', highlight: true },
           { to: '/coffee/gift-vouchers', labelVi: 'Thẻ Quà Tặng Gift Voucher', labelEn: 'ROAR Gift Vouchers' },
         ],
       },

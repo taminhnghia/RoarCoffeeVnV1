@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
   Bell,
+  Check,
   ChevronDown,
   ChevronRight,
   Gamepad2,
@@ -11,6 +12,7 @@ import {
   Monitor,
   Moon,
   ScanBarcode,
+  ScanQrCode,
   Search,
   ShoppingBag,
   Sun,
@@ -23,6 +25,7 @@ import {
 import { AdaptiveLogo } from './AdaptiveLogo';
 import { BarcodeScannerModal } from './BarcodeScannerModal';
 import { GlobalSearchModal } from './GlobalSearchModal';
+import { MemberAvatar } from './MemberAvatar';
 import { prefetchRoute } from '../lib/routePrefetch';
 import { MediaImage } from './MediaImage';
 import { PWAInstallButton } from './PWAInstallPrompt';
@@ -261,7 +264,6 @@ export const Header: React.FC = () => {
     theme,
     themeMode,
     setThemeMode,
-    toggleTheme,
     settings,
     setPendingVoucherCode,
     showToast,
@@ -289,6 +291,9 @@ export const Header: React.FC = () => {
   const [drawerSubExpanded, setDrawerSubExpanded] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [themeMenuOpen, setThemeMenuOpen] = useState<'desktop' | 'mobile' | null>(null);
+  const desktopThemeMenuRef = useRef<HTMLDivElement | null>(null);
+  const mobileThemeMenuRef = useRef<HTMLDivElement | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [quickbarPaused, setQuickbarPaused] = useState(false);
   const quickbarScrollRef = useRef<HTMLDivElement | null>(null);
@@ -319,6 +324,31 @@ export const Header: React.FC = () => {
       window.removeEventListener('roar-open-search', onOpenSearch);
     };
   }, []);
+
+  useEffect(() => {
+    if (!themeMenuOpen) return;
+    const onPointerDown = (e: MouseEvent | TouchEvent) => {
+      const target = e.target as Node | null;
+      if (
+        (desktopThemeMenuRef.current && desktopThemeMenuRef.current.contains(target)) ||
+        (mobileThemeMenuRef.current && mobileThemeMenuRef.current.contains(target))
+      ) {
+        return;
+      }
+      setThemeMenuOpen(null);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setThemeMenuOpen(null);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('touchstart', onPointerDown, { passive: true });
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('touchstart', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [themeMenuOpen]);
 
   const allMenus = useMemo(() => parseCmsMenus(settings.cms_menus_json), [settings.cms_menus_json]);
 
@@ -550,68 +580,104 @@ export const Header: React.FC = () => {
               title={t('Quét mã bao bì đặt lại nhanh', 'Scan coffee bag barcode')}
               className="p-1.5 rounded-md border border-[#202020]/15 dark:border-white/15 text-[#202020] dark:text-[#F1EFEA] hover:border-[#00552B] dark:hover:border-[#C6A667] hover:text-[#00552B] dark:hover:text-[#C6A667] transition-colors cursor-pointer"
             >
-              <ScanBarcode className="w-4 h-4" />
+              <ScanQrCode className="w-4 h-4" />
             </button>
+
+            <div ref={desktopThemeMenuRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setThemeMenuOpen((prev) => (prev === 'desktop' ? null : 'desktop'))}
+                aria-expanded={themeMenuOpen === 'desktop'}
+                aria-haspopup="menu"
+                aria-label={t('Chọn chế độ giao diện (Tự động hệ thống / Sáng / Tối)', 'Select theme mode (System Auto / Light / Dark)')}
+                title={
+                  themeMode === 'system'
+                    ? t('Tự động theo màu hệ thống', 'System Auto (Matches device)')
+                    : themeMode === 'light'
+                      ? t('Chế độ Sáng', 'Light Mode')
+                      : t('Chế độ Tối', 'Dark Mode')
+                }
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-[#202020]/15 dark:border-white/15 text-[#202020] dark:text-[#C6A667] hover:bg-[#202020]/5 dark:hover:bg-white/10 transition-colors cursor-pointer text-xs font-medium whitespace-nowrap"
+              >
+                {themeMode === 'system' ? (
+                  <Monitor className="w-3.5 h-3.5" />
+                ) : themeMode === 'dark' ? (
+                  <Moon className="w-3.5 h-3.5" />
+                ) : (
+                  <Sun className="w-3.5 h-3.5" />
+                )}
+                <span>
+                  {themeMode === 'system'
+                    ? t('Hệ thống', 'Auto')
+                    : themeMode === 'dark'
+                      ? t('Tối', 'Dark')
+                      : t('Sáng', 'Light')}
+                </span>
+                <ChevronDown className={`w-3 h-3 opacity-60 transition-transform ${themeMenuOpen === 'desktop' ? 'rotate-180' : ''}`} />
+              </button>
+
+              {themeMenuOpen === 'desktop' && (
+                <div
+                  role="menu"
+                  className="absolute right-0 mt-1.5 w-52 rounded-xl border border-[#202020]/12 dark:border-white/15 bg-white dark:bg-[#16221C] shadow-xl p-1.5 z-50"
+                >
+                  {([
+                    {
+                      mode: 'system' as const,
+                      vi: 'Tự động (Hệ thống)',
+                      en: 'Auto (System)',
+                      subVi: theme === 'dark' ? 'Thiết bị đang Tối' : 'Thiết bị đang Sáng',
+                      subEn: theme === 'dark' ? 'Device is Dark' : 'Device is Light',
+                      Icon: Monitor,
+                    },
+                    { mode: 'light' as const, vi: 'Chế độ Sáng', en: 'Light Mode', subVi: '', subEn: '', Icon: Sun },
+                    { mode: 'dark' as const, vi: 'Chế độ Tối', en: 'Dark Mode', subVi: '', subEn: '', Icon: Moon },
+                  ]).map(({ mode, vi, en, subVi, subEn, Icon }) => {
+                    const active = themeMode === mode;
+                    return (
+                      <button
+                        key={mode}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={active}
+                        onClick={() => {
+                          setThemeMode(mode);
+                          setThemeMenuOpen(null);
+                        }}
+                        className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-left text-xs transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-[#00552B] text-white dark:bg-[#C6A667] dark:text-[#111111] font-semibold'
+                            : 'text-[#202020] dark:text-[#F1EFEA] hover:bg-[#F8F5EF] dark:hover:bg-white/10'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2 min-w-0">
+                          <Icon className="w-3.5 h-3.5 shrink-0" />
+                          <span className="min-w-0">
+                            <span className="block truncate">{t(vi, en)}</span>
+                            {subVi && (
+                              <span className={`block text-[10px] ${active ? 'opacity-85' : 'opacity-60'}`}>
+                                {t(subVi, subEn)}
+                              </span>
+                            )}
+                          </span>
+                        </span>
+                        {active && <Check className="w-3.5 h-3.5 shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
 
             <button
               type="button"
-              onClick={toggleTheme}
-              aria-label={
-                themeMode === 'system'
-                  ? t('Giao diện theo hệ thống — bấm để chuyển Sáng', 'System Theme — click for Light Mode')
-                  : themeMode === 'light'
-                    ? t('Chế độ Sáng — bấm để chuyển Tối', 'Light Mode — click for Dark Mode')
-                    : t('Chế độ Tối — bấm để theo hệ thống', 'Dark Mode — click for System Theme')
-              }
-              title={
-                themeMode === 'system'
-                  ? t('Theo thiết bị (Tự động Sáng/Tối)', 'System Auto (Matches device)')
-                  : themeMode === 'light'
-                    ? t('Chế độ Sáng', 'Light Mode')
-                    : t('Chế độ Tối', 'Dark Mode')
-              }
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-[#202020]/15 dark:border-white/15 text-[#202020] dark:text-[#C6A667] hover:bg-[#202020]/5 dark:hover:bg-white/10 transition-colors cursor-pointer text-xs font-medium whitespace-nowrap"
+              onClick={() => setLang(lang === 'vi' ? 'en' : 'vi')}
+              aria-label={lang === 'vi' ? 'Switch to English (EN)' : 'Chuyển sang Tiếng Việt (VI)'}
+              title={lang === 'vi' ? 'Chuyển sang Tiếng Anh (EN)' : 'Switch to Vietnamese (VI)'}
+              className="px-2.5 py-1.5 rounded-md border border-[#202020]/15 dark:border-white/15 bg-[#00552B] text-white dark:bg-[#C6A667] dark:text-[#111111] hover:opacity-90 transition-opacity cursor-pointer text-xs font-bold tracking-wide"
             >
-              {themeMode === 'system' ? (
-                <Monitor className="w-3.5 h-3.5" />
-              ) : themeMode === 'dark' ? (
-                <Moon className="w-3.5 h-3.5" />
-              ) : (
-                <Sun className="w-3.5 h-3.5" />
-              )}
-              <span>
-                {themeMode === 'system'
-                  ? t('Hệ thống', 'Auto')
-                  : themeMode === 'dark'
-                    ? t('Tối', 'Dark')
-                    : t('Sáng', 'Light')}
-              </span>
+              {lang === 'vi' ? 'EN' : 'VI'}
             </button>
-
-            <div className="flex items-center border border-[#202020]/15 dark:border-white/15 rounded-md overflow-hidden text-xs font-medium">
-              <button
-                type="button"
-                onClick={() => setLang('vi')}
-                className={`px-2 py-1 transition-colors cursor-pointer ${
-                  lang === 'vi'
-                    ? 'bg-[#00552B] text-white'
-                    : 'text-[#202020]/70 dark:text-[#F1EFEA]/70 hover:text-[#202020] dark:hover:text-white'
-                }`}
-              >
-                VI
-              </button>
-              <button
-                type="button"
-                onClick={() => setLang('en')}
-                className={`px-2 py-1 transition-colors cursor-pointer ${
-                  lang === 'en'
-                    ? 'bg-[#00552B] text-white'
-                    : 'text-[#202020]/70 dark:text-[#F1EFEA]/70 hover:text-[#202020] dark:hover:text-white'
-                }`}
-              >
-                EN
-              </button>
-            </div>
 
             {user && (
               <Link
@@ -633,7 +699,11 @@ export const Header: React.FC = () => {
               aria-label={t('Tài khoản thành viên', 'Member account')}
               className="p-2 text-[#202020] dark:text-[#F1EFEA] hover:text-[#00552B] dark:hover:text-[#C6A667] transition-colors flex items-center gap-1.5"
             >
-              <User className="w-4 h-4" />
+              {user?.avatarUrl ? (
+                <MemberAvatar name={user.fullName} avatarUrl={user.avatarUrl} size="xs" />
+              ) : (
+                <User className="w-4 h-4" />
+              )}
               {user && <span className="text-xs font-medium max-w-[90px] truncate">{user.fullName.split(' ').slice(-1)[0]}</span>}
             </Link>
 
@@ -653,54 +723,163 @@ export const Header: React.FC = () => {
           </div>
         </div>
 
-        {/* Mobile Compact Header (320px–430px & tablet) — Symmetric 2+2 icons, airy centered logo, 40px+ touch targets */}
-        <div className="lg:hidden relative flex items-center justify-between h-[56px] px-3 sm:px-5">
-          <div className="flex items-center gap-1 shrink-0 z-10">
+        {/* Mobile Compact Header (320px–430px & tablet) — Left: Menu + QR Scanner + Search | Center: Vertical ROAR Logo | Right: Theme + Opposite Lang (EN/VI) + Cart */}
+        <div className="lg:hidden relative flex items-center justify-between gap-1 h-[60px] px-2 sm:px-4">
+          {/* Left Controls: Menu + QR Code Scanner + Search */}
+          <div className="flex items-center gap-0.5 sm:gap-1 shrink-0 z-10">
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
               aria-label={t('Mở menu điều hướng', 'Open navigation menu')}
-              className="w-10 h-10 -ml-1 rounded-xl flex items-center justify-center text-[#202020] dark:text-[#F1EFEA] active:bg-black/5 dark:active:bg-white/10 cursor-pointer shrink-0 transition-colors"
+              className="w-8 h-8 sm:w-9 sm:h-9 -ml-0.5 rounded-lg flex items-center justify-center text-[#202020] dark:text-[#F1EFEA] active:bg-black/5 dark:active:bg-white/10 cursor-pointer shrink-0 transition-colors"
             >
               <Menu className="w-5 h-5" />
             </button>
-            <button
-              type="button"
-              onClick={() => setSearchOpen(true)}
-              aria-label={t('Tìm kiếm toàn trang', 'Open global search')}
-              className="w-10 h-10 rounded-xl flex items-center justify-center text-[#202020] dark:text-[#F1EFEA] hover:text-[#00552B] dark:hover:text-[#C6A667] active:bg-black/5 dark:active:bg-white/10 cursor-pointer shrink-0 transition-colors"
-            >
-              <Search className="w-[19px] h-[19px]" />
-            </button>
-          </div>
 
-          <Link
-            to={localePath('/')}
-            onClick={closeAll}
-            className="absolute left-1/2 -translate-x-1/2 flex items-center justify-center py-1"
-          >
-            <AdaptiveLogo variant="vertical" surface={theme === 'dark' ? 'dark' : 'light'} darkTone="gold" size="xs" />
-          </Link>
-
-          <div className="flex items-center gap-1 shrink-0 z-10">
             <button
               type="button"
               onClick={() => setScannerOpen(true)}
               aria-label={t('Quét mã QR / bao bì', 'Scan QR / bag barcode')}
               title={t('Quét mã QR / bao bì', 'Scan QR / bag barcode')}
-              className="w-10 h-10 rounded-xl flex items-center justify-center text-[#202020] dark:text-[#F1EFEA] hover:text-[#00552B] dark:hover:text-[#C6A667] active:bg-black/5 dark:active:bg-white/10 cursor-pointer shrink-0 transition-colors"
+              className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg flex items-center justify-center text-[#00552B] dark:text-[#C6A667] hover:bg-[#00552B]/10 dark:hover:bg-[#C6A667]/15 active:bg-black/5 dark:active:bg-white/10 cursor-pointer shrink-0 transition-colors"
             >
-              <ScanBarcode className="w-[19px] h-[19px]" />
+              <ScanQrCode className="w-[18px] h-[18px]" />
             </button>
+
+            <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              aria-label={t('Tìm kiếm toàn trang', 'Open global search')}
+              className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg flex items-center justify-center text-[#202020] dark:text-[#F1EFEA] hover:text-[#00552B] dark:hover:text-[#C6A667] active:bg-black/5 dark:active:bg-white/10 cursor-pointer shrink-0 transition-colors"
+            >
+              <Search className="w-[17px] h-[17px] sm:w-[18px] sm:h-[18px]" />
+            </button>
+          </div>
+
+          {/* Center: Attached Vertical ROAR COFFEE® Logo */}
+          <Link
+            to={localePath('/')}
+            onClick={closeAll}
+            aria-label="ROAR COFFEE®"
+            className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-10 flex items-center justify-center py-0.5"
+          >
+            <AdaptiveLogo
+              variant="vertical"
+              surface={theme === 'dark' ? 'dark' : 'light'}
+              darkTone="gold"
+              size="mobile"
+            />
+          </Link>
+
+          {/* Right Controls: Theme + Opposite-Language Toggle (EN/VI) + Cart */}
+          <div className="flex items-center gap-0.5 sm:gap-1 shrink-0 z-10">
+            {/* Mobile Direct Theme Selector (System Auto / Light / Dark) */}
+            <div ref={mobileThemeMenuRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setThemeMenuOpen((prev) => (prev === 'mobile' ? null : 'mobile'))}
+                aria-expanded={themeMenuOpen === 'mobile'}
+                aria-haspopup="menu"
+                aria-label={t('Chọn màu giao diện (Hệ thống / Sáng / Tối)', 'Select theme (System / Light / Dark)')}
+                title={
+                  themeMode === 'system'
+                    ? t('Tự động theo hệ thống', 'System Auto')
+                    : themeMode === 'dark'
+                      ? t('Chế độ Tối', 'Dark Mode')
+                      : t('Chế độ Sáng', 'Light Mode')
+                }
+                className="w-8 h-8 sm:w-auto sm:h-9 sm:px-2 rounded-lg inline-flex items-center justify-center gap-1 text-[#202020] dark:text-[#F1EFEA] hover:text-[#00552B] dark:hover:text-[#C6A667] active:bg-black/5 dark:active:bg-white/10 cursor-pointer shrink-0 transition-colors text-[11px] font-semibold"
+              >
+                {themeMode === 'system' ? (
+                  <Monitor className="w-[17px] h-[17px] sm:w-[18px] sm:h-[18px] shrink-0" />
+                ) : themeMode === 'dark' ? (
+                  <Moon className="w-[17px] h-[17px] sm:w-[18px] sm:h-[18px] shrink-0" />
+                ) : (
+                  <Sun className="w-[17px] h-[17px] sm:w-[18px] sm:h-[18px] shrink-0" />
+                )}
+                <span className="hidden sm:inline">
+                  {themeMode === 'system'
+                    ? t('Hệ thống', 'Auto')
+                    : themeMode === 'dark'
+                      ? t('Tối', 'Dark')
+                      : t('Sáng', 'Light')}
+                </span>
+              </button>
+
+              {themeMenuOpen === 'mobile' && (
+                <div
+                  role="menu"
+                  className="absolute right-0 mt-1.5 w-48 rounded-xl border border-[#202020]/12 dark:border-white/15 bg-white dark:bg-[#16221C] shadow-xl p-1.5 z-50"
+                >
+                  {([
+                    {
+                      mode: 'system' as const,
+                      vi: 'Tự động (Hệ thống)',
+                      en: 'Auto (System)',
+                      subVi: theme === 'dark' ? 'Đang theo Tối' : 'Đang theo Sáng',
+                      subEn: theme === 'dark' ? 'Following Dark' : 'Following Light',
+                      Icon: Monitor,
+                    },
+                    { mode: 'light' as const, vi: 'Sáng', en: 'Light', subVi: '', subEn: '', Icon: Sun },
+                    { mode: 'dark' as const, vi: 'Tối', en: 'Dark', subVi: '', subEn: '', Icon: Moon },
+                  ]).map(({ mode, vi, en, subVi, subEn, Icon }) => {
+                    const active = themeMode === mode;
+                    return (
+                      <button
+                        key={mode}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={active}
+                        onClick={() => {
+                          setThemeMode(mode);
+                          setThemeMenuOpen(null);
+                        }}
+                        className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-left text-xs transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-[#00552B] text-white dark:bg-[#C6A667] dark:text-[#111111] font-semibold'
+                            : 'text-[#202020] dark:text-[#F1EFEA] hover:bg-[#F8F5EF] dark:hover:bg-white/10'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2 min-w-0">
+                          <Icon className="w-3.5 h-3.5 shrink-0" />
+                          <span className="min-w-0">
+                            <span className="block truncate">{t(vi, en)}</span>
+                            {subVi && (
+                              <span className={`block text-[10px] ${active ? 'opacity-85' : 'opacity-60'}`}>
+                                {t(subVi, subEn)}
+                              </span>
+                            )}
+                          </span>
+                        </span>
+                        {active && <Check className="w-3.5 h-3.5 shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Mobile Opposite-Language Toggle (Shows EN when in VI, VI when in EN) */}
+            <button
+              type="button"
+              onClick={() => setLang(lang === 'vi' ? 'en' : 'vi')}
+              aria-label={lang === 'vi' ? 'Switch to English (EN)' : 'Chuyển sang Tiếng Việt (VI)'}
+              title={lang === 'vi' ? 'Chuyển sang Tiếng Anh (EN)' : 'Switch to Vietnamese (VI)'}
+              className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg text-[#202020] dark:text-[#F1EFEA] hover:text-[#00552B] dark:hover:text-[#C6A667] active:bg-black/5 dark:active:bg-white/10 text-xs font-bold tracking-wide flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+            >
+              {lang === 'vi' ? 'EN' : 'VI'}
+            </button>
+
             <button
               type="button"
               onClick={() => setCartOpen(true)}
               aria-label={t('Giỏ hàng', 'Cart')}
-              className="relative w-10 h-10 -mr-1 rounded-xl flex items-center justify-center text-[#202020] dark:text-[#F1EFEA] active:bg-black/5 dark:active:bg-white/10 cursor-pointer shrink-0 transition-colors"
+              title={t('Mở giỏ hàng', 'Open shopping cart')}
+              className="relative w-8 h-8 sm:w-9 sm:h-9 rounded-lg flex items-center justify-center text-[#202020] dark:text-[#F1EFEA] hover:text-[#00552B] dark:hover:text-[#C6A667] active:bg-black/5 dark:active:bg-white/10 cursor-pointer shrink-0 transition-colors"
             >
-              <ShoppingBag className="w-5 h-5" />
+              <ShoppingBag className="w-[17px] h-[17px] sm:w-[18px] sm:h-[18px]" />
               {cartCount > 0 && (
-                <span className="absolute top-1.5 right-1 min-w-[17px] h-[17px] px-1 rounded-full bg-[#00552B] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
+                <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#00552B] text-white dark:bg-[#C6A667] dark:text-[#111111] text-[10px] font-bold flex items-center justify-center tabular-nums">
                   {cartCount}
                 </span>
               )}
@@ -1292,7 +1471,6 @@ export const Header: React.FC = () => {
                       cleanPath === cat.path ||
                       (cat.path === '/coffee/green-coffee' && cleanPath === '/shop' && search.includes('category=green_bean')) ||
                       (cat.path === '/coffee/ca-phe-phin-giay' && cleanPath === '/shop' && (search.includes('category=drip_bag') || search.includes('category=ca-phe-phin-giay'))) ||
-                      (cat.path === '/coffee/hat-do-an-nhe-cacao' && cleanPath === '/shop' && (search.includes('category=nuts_snacks_cacao') || search.includes('category=hat-do-an-nhe-cacao'))) ||
                       (cat.path === '/shop' && cleanPath === '/shop' && !search.includes('category='));
                     const cls = `px-3 py-1 rounded-md whitespace-nowrap shrink-0 transition-colors ${
                       active
@@ -1316,17 +1494,19 @@ export const Header: React.FC = () => {
       {drawerOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div className="fixed inset-0 bg-black/55" onClick={() => setDrawerOpen(false)} />
-          <div className="relative w-[86%] max-w-[340px] bg-[#F8F5EF] dark:bg-[#0E1512] h-full flex flex-col shadow-2xl overflow-y-auto">
-            <div className="flex items-center justify-between px-4 h-[68px] border-b border-[#202020]/10 dark:border-white/10">
-              <AdaptiveLogo variant="horizontal" surface={theme === 'dark' ? 'dark' : 'light'} darkTone="gold" size="xs" />
-              <button
-                type="button"
-                onClick={() => setDrawerOpen(false)}
-                aria-label="Close drawer"
-                className="w-10 h-10 flex items-center justify-center text-[#202020] dark:text-[#F1EFEA] cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
+          <div className="relative w-[86%] max-w-[340px] bg-[#F8F5EF] dark:bg-[#0E1512] h-full flex flex-col shadow-2xl overflow-y-auto pb-safe">
+            <div className="sticky top-0 z-10 pt-safe bg-[#F8F5EF]/95 dark:bg-[#0E1512]/95 backdrop-blur-md border-b border-[#202020]/10 dark:border-white/10 shrink-0">
+              <div className="flex items-center justify-between px-4 h-[68px]">
+                <AdaptiveLogo variant="horizontal" surface={theme === 'dark' ? 'dark' : 'light'} darkTone="gold" size="xs" />
+                <button
+                  type="button"
+                  onClick={() => setDrawerOpen(false)}
+                  aria-label="Close drawer"
+                  className="w-10 h-10 flex items-center justify-center text-[#202020] dark:text-[#F1EFEA] cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
             </div>
 
             <form onSubmit={handleSearchSubmit} className="p-4 border-b border-[#202020]/10 dark:border-white/10 flex gap-2">
@@ -1337,8 +1517,20 @@ export const Header: React.FC = () => {
                 placeholder={t('Tìm sản phẩm, SKU...', 'Search coffee, SKU...')}
                 className="flex-1 bg-white dark:bg-[#16221C] border border-[#202020]/15 dark:border-white/15 rounded px-3 py-2 text-sm text-[#202020] dark:text-[#F1EFEA] focus:outline-none focus:border-[#00552B]"
               />
-              <button type="submit" className="px-3 py-2 bg-[#00552B] text-white rounded text-xs font-medium cursor-pointer">
+              <button type="submit" aria-label={t('Tìm kiếm', 'Search')} className="px-3 py-2 bg-[#00552B] text-white rounded text-xs font-medium cursor-pointer">
                 <Search className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDrawerOpen(false);
+                  setScannerOpen(true);
+                }}
+                aria-label={t('Quét mã QR / bao bì', 'Scan QR / bag barcode')}
+                title={t('Quét mã bao bì', 'Scan bag barcode')}
+                className="px-2.5 py-2 border border-[#202020]/15 dark:border-white/15 bg-white dark:bg-[#16221C] text-[#202020] dark:text-[#C6A667] rounded text-xs font-medium cursor-pointer"
+              >
+                <ScanBarcode className="w-4 h-4" />
               </button>
             </form>
 
@@ -1503,26 +1695,13 @@ export const Header: React.FC = () => {
 
               <div className="flex items-center justify-between">
                 <span className="text-xs text-[#202020]/70 dark:text-[#F1EFEA]/70">{t('Ngôn ngữ', 'Language')}</span>
-                <div className="flex gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setLang('vi')}
-                    className={`px-3 py-1 text-xs rounded font-medium cursor-pointer ${
-                      lang === 'vi' ? 'bg-[#00552B] text-white' : 'bg-[#F8F5EF] dark:bg-[#0E1512] text-[#202020] dark:text-[#F1EFEA]'
-                    }`}
-                  >
-                    Tiếng Việt
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setLang('en')}
-                    className={`px-3 py-1 text-xs rounded font-medium cursor-pointer ${
-                      lang === 'en' ? 'bg-[#00552B] text-white' : 'bg-[#F8F5EF] dark:bg-[#0E1512] text-[#202020] dark:text-[#F1EFEA]'
-                    }`}
-                  >
-                    English
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setLang(lang === 'vi' ? 'en' : 'vi')}
+                  className="px-3 py-1 text-xs rounded font-semibold cursor-pointer bg-[#00552B] text-white dark:bg-[#C6A667] dark:text-[#111111]"
+                >
+                  {lang === 'vi' ? 'EN · English' : 'VI · Tiếng Việt'}
+                </button>
               </div>
 
               <Link

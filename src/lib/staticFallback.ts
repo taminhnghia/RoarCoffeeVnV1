@@ -1,12 +1,6 @@
 import type { Product, CmsPageData, CoffeeOrigin, Personality } from '../context/StoreContext';
 import { BREWING_HANDBOOK_ARTICLES, type BrewingHandbookArticle } from '../data/brewingHandbook';
 import { getStaticProductReviews } from './staticRuntime';
-import {
-  NUTS_SNACKS_CATEGORY_KEY,
-  NUTS_SNACKS_CROSS_SELL_SKUS,
-  NUTS_SNACKS_ORDER_MAP,
-  normalizeCategoryParam,
-} from '../../shared/nutsSnacksCatalog';
 
 interface SnapshotFile {
   version: number;
@@ -698,7 +692,7 @@ export async function fetchProductsWithFallback(queryParams?: URLSearchParams): 
   }
 
   const category = queryParams?.get('category');
-  const subCategory = queryParams?.get('sub_category');
+  const subGroup = queryParams?.get('sub_group');
   const screen = queryParams?.get('screen');
   const processing = queryParams?.get('processing');
   const coffeeType = queryParams?.get('coffee_type');
@@ -706,11 +700,22 @@ export async function fetchProductsWithFallback(queryParams?: URLSearchParams): 
   const status = queryParams?.get('status');
   const search = queryParams?.get('search')?.trim().toLowerCase();
 
-  const normalizedCategory = normalizeCategoryParam(category);
+  const normalizedCategory =
+    category === 'ca-phe-phin-giay' || category === 'drip-bag'
+      ? 'drip_bag'
+      : category === 'hat-do-an-nhe-cacao' || category === 'nuts-snacks-cacao'
+      ? 'nuts_snacks_cacao'
+      : category;
   const dripBagOrder: Record<string, number> = {
     'phin-giay-dam-vi': 1,
     'phin-giay-gu-viet': 2,
     'phin-giay-vi-thanh': 3,
+  };
+  const nutsPriorityOrder: Record<string, number> = {
+    'ROAR-HT-DM': 1,
+    'ROAR-HT-DN': 2,
+    'ROAR-HT-MV23': 3,
+    'ROAR-HT-MX5': 4,
   };
 
   return mergedRawProducts
@@ -745,7 +750,11 @@ export async function fetchProductsWithFallback(queryParams?: URLSearchParams): 
       }
       return p.category === normalizedCategory;
     })
-    .filter((p) => (!subCategory || subCategory === 'all' ? true : p.sub_category === subCategory))
+    .filter((p) => {
+      if (!subGroup || subGroup === 'all') return true;
+      const g = subGroup.trim().toLowerCase();
+      return String(p.sub_category || '').trim().toLowerCase() === g;
+    })
     .filter((p) => (!screen || screen === 'all' ? true : p.screen_size === screen))
     .filter((p) => (!processing || processing === 'all' ? true : p.processing_method === processing))
     .filter((p) => (!coffeeType || coffeeType === 'all' ? true : String(p.coffee_type || '').toLowerCase().includes(coffeeType.toLowerCase())))
@@ -771,10 +780,11 @@ export async function fetchProductsWithFallback(queryParams?: URLSearchParams): 
         const ob = dripBagOrder[String(b.slug)] ?? 99;
         if (oa !== ob) return oa - ob;
       }
-      if (normalizedCategory === NUTS_SNACKS_CATEGORY_KEY || (a.category === NUTS_SNACKS_CATEGORY_KEY && b.category === NUTS_SNACKS_CATEGORY_KEY)) {
-        const oa = NUTS_SNACKS_ORDER_MAP[String(a.sku)] ?? 999;
-        const ob = NUTS_SNACKS_ORDER_MAP[String(b.sku)] ?? 999;
-        if (oa !== ob) return oa - ob;
+      if (normalizedCategory === 'nuts_snacks_cacao' || (a.category === 'nuts_snacks_cacao' && b.category === 'nuts_snacks_cacao')) {
+        const na = nutsPriorityOrder[String(a.sku)] ?? 99;
+        const nb = nutsPriorityOrder[String(b.sku)] ?? 99;
+        if (na !== nb) return na - nb;
+        return (a.id || 0) - (b.id || 0);
       }
       return (b.featured || 0) - (a.featured || 0) || (a.id || 0) - (b.id || 0);
     })
@@ -783,7 +793,7 @@ export async function fetchProductsWithFallback(queryParams?: URLSearchParams): 
 
 export async function fetchProductBySlugWithFallback(
   slug: string
-): Promise<{ product: Product; reviews: any[]; related: Product[]; crossSell?: Product[] } | null> {
+): Promise<{ product: Product; reviews: any[]; related: Product[] } | null> {
   const live = await fetchJsonSafe(`/api/products/${encodeURIComponent(slug)}`);
   if (live?.product) {
     return live;
@@ -806,19 +816,10 @@ export async function fetchProductBySlugWithFallback(
     .slice(0, 4)
     .map(mapProductRow);
 
-  const isCoffee = ['roasted', 'roasted_beans', 'drip_bag', 'instant'].includes(String(found.category));
-  const crossSell = isCoffee
-    ? baseProducts
-        .filter((p) => NUTS_SNACKS_CROSS_SELL_SKUS.includes(String(p.sku) as any) && p.status !== 'draft')
-        .sort((a, b) => (NUTS_SNACKS_ORDER_MAP[String(a.sku)] ?? 99) - (NUTS_SNACKS_ORDER_MAP[String(b.sku)] ?? 99))
-        .map(mapProductRow)
-    : [];
-
   return {
     product: mapProductRow(found),
     reviews: getStaticProductReviews(slug),
     related,
-    crossSell,
   };
 }
 
@@ -873,8 +874,8 @@ export async function fetchJournalWithFallback(queryParams?: URLSearchParams): P
       ? live.articles
       : snap?.tables?.journal_articles || [];
 
-  // Always merge with the 50-article bundled curriculum unless filtered server-side
-  const merged = qs && live && Array.isArray(live.articles) && live.articles.length >= 50
+  // Always merge with the 80-article bundled curriculum unless filtered server-side
+  const merged = qs && live && Array.isArray(live.articles) && live.articles.length >= 80
     ? live.articles.map(normalizeJournalArticle)
     : mergeJournalLists(bundled, primary);
 

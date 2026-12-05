@@ -56,6 +56,11 @@ export const WEEKLY_FEATURED_GAMES: Array<{
   titleEn: string;
   bonusMultiplier: number;
 }> = [
+  { gameKey: 'roarsuika', titleVi: 'ROAR Suika Drop · Ghép Hạt', titleEn: 'ROAR Suika Drop', bonusMultiplier: 2.0 },
+  { gameKey: 'roarpenalty', titleVi: 'ROAR Penalty King 3D', titleEn: 'ROAR Penalty King 3D', bonusMultiplier: 2.0 },
+  { gameKey: 'roarnutsort', titleVi: 'ROAR Nut & Cacao Sort', titleEn: 'ROAR Nut & Cacao Sort', bonusMultiplier: 1.8 },
+  { gameKey: 'roardarts', titleVi: 'ROAR Dart Master 501', titleEn: 'ROAR Dart Master 501', bonusMultiplier: 1.8 },
+  { gameKey: 'roarrhythmchef', titleVi: 'ROAR Rhythm Chef Barista', titleEn: 'ROAR Rhythm Chef', bonusMultiplier: 2.0 },
   { gameKey: 'roarcyberbeat', titleVi: 'ROAR Neon Saber Stereo', titleEn: 'ROAR Neon Saber', bonusMultiplier: 2.0 },
   { gameKey: 'roarbasket', titleVi: 'ROAR Dunk Rush 3D', titleEn: 'ROAR Dunk Rush 3D', bonusMultiplier: 2.0 },
   { gameKey: 'roarsmash', titleVi: 'ROAR Pickleball Smash', titleEn: 'ROAR Smash Court', bonusMultiplier: 1.8 },

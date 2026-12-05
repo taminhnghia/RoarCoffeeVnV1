@@ -871,17 +871,25 @@ export function printBrandCatalogue(opts: {
       filter: (p) => p.category === 'drip_bag' || p.category === 'instant',
     },
     {
+      key: 'nuts_snacks_cacao',
+      titleVi: '4. Hạt, Đồ Ăn Nhẹ & Cacao Pha Chế (22 Sản Phẩm · 44 Quy Cách)',
+      titleEn: '4. Nuts, Snacks & Cacao Powder (22 SKUs · 44 Active Pack Sizes)',
+      descVi: 'Hạt điều, mắc ca, hạnh nhân, óc chó, trái cây sấy, granola và bột cacao nguyên chất ăn kèm cà phê.',
+      descEn: 'Dry-roasted cashews, macadamias, almonds, walnuts, dried fruit, granola, and pure barista cacao.',
+      filter: (p) => p.category === 'nuts_snacks_cacao',
+    },
+    {
       key: 'pepper_gifts',
-      titleVi: '4. Hồ Tiêu Tây Nguyên & Thẻ Quà Tặng ROAR Gift Voucher',
-      titleEn: '4. Highland Pepper & ROAR Gift Vouchers',
+      titleVi: '5. Hồ Tiêu Tây Nguyên & Thẻ Quà Tặng ROAR Gift Voucher',
+      titleEn: '5. Highland Pepper & ROAR Gift Vouchers',
       descVi: 'Đặc sản nông sản vùng bazan và bộ E-Voucher / Thẻ cứng ép kim doanh nghiệp.',
       descEn: 'Basalt highland spices and corporate foil-stamped / instant E-Voucher gifting.',
       filter: (p) => p.category === 'pepper' || p.sub_category === 'Gift Voucher' || String(p.category) === 'gift_voucher',
     },
     {
       key: 'green_bean',
-      titleVi: '5. Ma Trận Cà Phê Nhân Xanh B2B & Xuất Khẩu (S14 · S16 · S18)',
-      titleEn: '5. B2B & Export Green Coffee Matrix (S14 · S16 · S18)',
+      titleVi: '6. Ma Trận Cà Phê Nhân Xanh B2B & Xuất Khẩu (S14 · S16 · S18)',
+      titleEn: '6. B2B & Export Green Coffee Matrix (S14 · S16 · S18)',
       descVi: 'Chuẩn Natural, Honey và CBU Washed — cung ứng bao 30kg / 60kg / 69kg / Big Bag 1.000kg kèm COA.',
       descEn: 'Standardized Natural, Honey, and CBU Washed lots — 30/60/69kg & 1,000kg Big Bags with COA.',
       filter: (p) => p.category === 'green_bean',
@@ -1255,4 +1263,467 @@ export function printDistributorPriceSheet(opts: {
 
   return triggerHiddenIframePrint(html, isVi, `ROAR-Bang-Gia-Dai-Ly-${today}`);
 }
+
+export interface OpsReportPdfInput {
+  lang: Lang;
+  periodLabel: string;
+  fromDate: string;
+  toDate: string;
+  kpis: {
+    periodRevenue: number;
+    periodOrders: number;
+    periodAov: number;
+    totalStockUnits: number;
+    totalStockValueVnd: number;
+    totalTrackedSkus: number;
+    healthySkus: number;
+    lowStockSkus: number;
+    outOfStockSkus: number;
+  };
+  timeSeries: Array<{ label: string; revenue: number; orders: number }>;
+  categoryBreakdown: Array<{ category: string; label: string; revenue: number; units: number; orders: number }>;
+  topProducts: Array<{ sku: string; nameVi: string; nameEn: string; category: string; units: number; revenue: number }>;
+  lowStockAlerts: Array<{
+    sku: string;
+    productNameVi: string;
+    productNameEn: string;
+    variantLabel?: string;
+    category: string;
+    stock: number;
+    lowStockThreshold: number;
+    unitPriceVnd: number;
+    stockState: 'out' | 'low' | 'healthy';
+  }>;
+  companySettings?: Record<string, string>;
+}
+
+export function printOpsRevenueInventoryReport(input: OpsReportPdfInput): boolean {
+  const isVi = input.lang === 'vi';
+  const today = new Date().toISOString().slice(0, 10);
+  const fmtVnd = (n: number) => `${formatVndNumber(Math.round(n || 0))} ₫`;
+  const contactEmail = input.companySettings?.contact_email || 'hello@roarcoffee.vn';
+  const hotline = input.companySettings?.hotline || input.companySettings?.zalo_phone || '0904 313 192';
+
+  const letterheadHtml = renderBrandLogoHeaderHtml({
+    docBadge: isVi ? 'BÁO CÁO VẬN HÀNH KHO & DOANH THU' : 'INVENTORY & REVENUE OPS REPORT',
+    subtitle: isVi
+      ? `Kỳ báo cáo: ${input.periodLabel} (${input.fromDate} → ${input.toDate})`
+      : `Reporting Period: ${input.periodLabel} (${input.fromDate} → ${input.toDate})`,
+    contactLine: `ROAR COFFEE® Vietnam · Hotline: ${hotline} · ${contactEmail} · roarcoffee.vn`,
+    rightMetaLines: [
+      `<strong>${isVi ? 'Ngày xuất:' : 'Exported:'}</strong> ${escapeHtml(today)}`,
+      `<strong>${isVi ? 'Tổng SKU theo dõi:' : 'Tracked SKUs:'}</strong> ${input.kpis.totalTrackedSkus}`,
+      `<strong>${isVi ? 'Cảnh báo kho:' : 'Stock Alerts:'}</strong> ${input.kpis.lowStockSkus + input.kpis.outOfStockSkus} SKU`,
+    ],
+    isVi,
+  });
+
+  const totalCatRev = input.categoryBreakdown.reduce((s, r) => s + Number(r.revenue || 0), 0);
+
+  const timeRowsHtml =
+    input.timeSeries.length > 0
+      ? input.timeSeries
+          .map(
+            (r) => `
+          <tr>
+            <td style="font-family:monospace;">${escapeHtml(r.label)}</td>
+            <td class="num">${formatVndNumber(r.orders)}</td>
+            <td class="num"><strong>${escapeHtml(fmtVnd(r.revenue))}</strong></td>
+            <td class="num">${escapeHtml(fmtVnd(r.orders > 0 ? Math.round(r.revenue / r.orders) : 0))}</td>
+          </tr>`
+          )
+          .join('')
+      : `<tr><td colspan="4" style="text-align:center;color:#666;">${isVi ? 'Chưa có đơn hàng trong kỳ báo cáo.' : 'No orders recorded in this period.'}</td></tr>`;
+
+  const catRowsHtml =
+    input.categoryBreakdown.length > 0
+      ? input.categoryBreakdown
+          .map((r) => {
+            const pct = totalCatRev > 0 ? ((r.revenue / totalCatRev) * 100).toFixed(1) : '0.0';
+            return `
+              <tr>
+                <td><strong>${escapeHtml(r.label)}</strong></td>
+                <td class="num">${formatVndNumber(r.units)}</td>
+                <td class="num">${escapeHtml(fmtVnd(r.revenue))}</td>
+                <td class="num">${pct}%</td>
+              </tr>`;
+          })
+          .join('')
+      : `<tr><td colspan="4" style="text-align:center;color:#666;">${isVi ? 'Chưa có doanh thu danh mục trong kỳ.' : 'No category revenue recorded in this period.'}</td></tr>`;
+
+  const alertRowsHtml =
+    input.lowStockAlerts.length > 0
+      ? input.lowStockAlerts
+          .slice(0, 40)
+          .map((a) => {
+            const name = isVi ? a.productNameVi : a.productNameEn;
+            const badge =
+              a.stockState === 'out'
+                ? `<span style="color:#B91C1C;font-weight:700;">${isVi ? 'HẾT HÀNG' : 'OUT'}</span>`
+                : `<span style="color:#B45309;font-weight:700;">${isVi ? 'SẮP HẾT' : 'LOW'}</span>`;
+            return `
+              <tr>
+                <td style="font-family:monospace;font-size:10px;">${escapeHtml(a.sku)}</td>
+                <td>
+                  <strong>${escapeHtml(name)}</strong>
+                  ${a.variantLabel ? `<span style="color:#555;"> · ${escapeHtml(a.variantLabel)}</span>` : ''}
+                </td>
+                <td class="num"><strong>${formatVndNumber(a.stock)}</strong></td>
+                <td class="num">${formatVndNumber(a.lowStockThreshold)}</td>
+                <td>${badge}</td>
+              </tr>`;
+          })
+          .join('')
+      : `<tr><td colspan="5" style="text-align:center;color:#00552B;font-weight:600;">${isVi ? 'Tất cả SKU đều ở mức tồn kho an toàn.' : 'All tracked SKUs are above safety thresholds.'}</td></tr>`;
+
+  const html = `<!doctype html>
+<html lang="${input.lang}">
+<head>
+  <meta charset="utf-8" />
+  <title>ROAR COFFEE® Ops Report — ${escapeHtml(input.fromDate)} to ${escapeHtml(input.toDate)}</title>
+  <style>
+    @page { size: A4 portrait; margin: 12mm; }
+    * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    body {
+      margin: 0;
+      padding: 16px 18px;
+      font-family: "Be Vietnam Pro", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+      color: #161616;
+      background: #ffffff;
+      font-size: 11px;
+      line-height: 1.45;
+    }
+    ${SHARED_LETTERHEAD_CSS}
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin: 14px 0 18px;
+    }
+    .kpi-card {
+      border: 1px solid #d9d2c3;
+      border-radius: 8px;
+      padding: 10px 12px;
+      background: #F8F5EF;
+    }
+    .kpi-label {
+      font-size: 9.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #525252;
+      font-weight: 700;
+    }
+    .kpi-val {
+      font-size: 16px;
+      font-weight: 800;
+      color: #00552B;
+      margin-top: 4px;
+      font-variant-numeric: tabular-nums;
+    }
+    .kpi-val.warn { color: #B45309; }
+    .kpi-val.danger { color: #B91C1C; }
+    .section-title {
+      font-size: 12px;
+      font-weight: 800;
+      color: #003D25;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      margin: 16px 0 8px;
+      padding-bottom: 4px;
+      border-bottom: 1.5px solid #C6A667;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-bottom: 12px;
+      font-size: 10.5px;
+    }
+    th {
+      text-align: left;
+      padding: 7px 8px;
+      background: #F8F5EF;
+      border-bottom: 1.5px solid #00552B;
+      color: #003D25;
+      font-size: 10px;
+      text-transform: uppercase;
+    }
+    td {
+      padding: 6.5px 8px;
+      border-bottom: 1px solid #e5e7eb;
+    }
+    .num {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .footer-sign {
+      margin-top: 22px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 24px;
+      font-size: 10.5px;
+      text-align: center;
+    }
+    .sign-line {
+      margin-top: 42px;
+      border-top: 1px dashed #a1a1aa;
+      padding-top: 5px;
+      color: #525252;
+    }
+  </style>
+</head>
+<body>
+  ${letterheadHtml}
+
+  <div class="kpi-grid">
+    <div class="kpi-card">
+      <div class="kpi-label">${isVi ? 'Doanh thu kỳ báo cáo' : 'Period Revenue'}</div>
+      <div class="kpi-val">${escapeHtml(fmtVnd(input.kpis.periodRevenue))}</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">${isVi ? 'Số đơn hàng · Giá trị TB (AOV)' : 'Orders · Average Order Value'}</div>
+      <div class="kpi-val">${formatVndNumber(input.kpis.periodOrders)} ${isVi ? 'đơn' : 'orders'} · ${escapeHtml(fmtVnd(input.kpis.periodAov))}</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">${isVi ? 'Tổng giá trị tồn kho' : 'Total Inventory Valuation'}</div>
+      <div class="kpi-val">${escapeHtml(fmtVnd(input.kpis.totalStockValueVnd))}</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">${isVi ? 'Tổng đơn vị tồn kho' : 'Total Stock Units'}</div>
+      <div class="kpi-val">${formatVndNumber(input.kpis.totalStockUnits)} ${isVi ? 'đơn vị' : 'units'}</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">${isVi ? 'SKU Sắp hết hàng' : 'Low-Stock SKUs'}</div>
+      <div class="kpi-val warn">${formatVndNumber(input.kpis.lowStockSkus)} SKU</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">${isVi ? 'SKU Đã hết hàng' : 'Out-of-Stock SKUs'}</div>
+      <div class="kpi-val danger">${formatVndNumber(input.kpis.outOfStockSkus)} SKU</div>
+    </div>
+  </div>
+
+  <div class="section-title">${isVi ? '1. Doanh thu theo kỳ thời gian' : '1. Revenue by Period'}</div>
+  <table>
+    <thead>
+      <tr>
+        <th>${isVi ? 'Mốc thời gian' : 'Period'}</th>
+        <th class="num">${isVi ? 'Số đơn' : 'Orders'}</th>
+        <th class="num">${isVi ? 'Doanh thu' : 'Revenue'}</th>
+        <th class="num">${isVi ? 'AOV' : 'AOV'}</th>
+      </tr>
+    </thead>
+    <tbody>${timeRowsHtml}</tbody>
+  </table>
+
+  <div class="section-title">${isVi ? '2. Doanh thu theo danh mục sản phẩm' : '2. Revenue by Product Category'}</div>
+  <table>
+    <thead>
+      <tr>
+        <th>${isVi ? 'Danh mục' : 'Category'}</th>
+        <th class="num">${isVi ? 'SL bán ra' : 'Units Sold'}</th>
+        <th class="num">${isVi ? 'Doanh thu' : 'Revenue'}</th>
+        <th class="num">${isVi ? 'Tỷ trọng' : 'Share'}</th>
+      </tr>
+    </thead>
+    <tbody>${catRowsHtml}</tbody>
+  </table>
+
+  <div class="section-title">${isVi ? '3. Danh sách SKU cảnh báo tồn kho (Sắp hết / Hết hàng)' : '3. Inventory Alert List (Low / Out of Stock)'}</div>
+  <table>
+    <thead>
+      <tr>
+        <th>SKU</th>
+        <th>${isVi ? 'Sản phẩm & Biến thể' : 'Product & Variant'}</th>
+        <th class="num">${isVi ? 'Tồn hiện tại' : 'Current Stock'}</th>
+        <th class="num">${isVi ? 'Ngưỡng tối thiểu' : 'Threshold'}</th>
+        <th>${isVi ? 'Trạng thái' : 'Status'}</th>
+      </tr>
+    </thead>
+    <tbody>${alertRowsHtml}</tbody>
+  </table>
+
+  <div class="footer-sign">
+    <div>
+      <strong>${isVi ? 'NGƯỜI LẬP BÁO CÁO' : 'PREPARED BY'}</strong>
+      <div class="sign-line">${isVi ? 'Bộ phận Vận hành & Kho ROAR COFFEE®' : 'ROAR COFFEE® Operations & Inventory'}</div>
+    </div>
+    <div>
+      <strong>${isVi ? 'PHÊ DUYỆT QUẢN TRỊ' : 'APPROVED BY'}</strong>
+      <div class="sign-line">ROAR COFFEE® Vietnam · roarcoffee.vn</div>
+    </div>
+  </div>
+</body>
+</html>`;
+
+  return triggerHiddenIframePrint(html, isVi, `ROAR-Ops-Report-${input.fromDate}-${input.toDate}`);
+}
+
+export interface SupplierPurchaseOrderItem {
+  sku: string;
+  nameVi: string;
+  nameEn: string;
+  variantLabel: string;
+  currentStock: number;
+  dailyVelocity: number;
+  daysOfSupply: number;
+  orderQty: number;
+  estUnitCostVnd: number;
+}
+
+export function printSupplierPurchaseOrderPdf(opts: {
+  lang: Lang;
+  supplierName?: string;
+  poNumber?: string;
+  items: SupplierPurchaseOrderItem[];
+  companySettings?: Record<string, string>;
+}): boolean {
+  const isVi = opts.lang === 'vi';
+  const today = new Date().toISOString().slice(0, 10);
+  const poNo = opts.poNumber || `PO-ROAR-${today.replace(/-/g, '')}-${String(Math.floor(100 + Math.random() * 900))}`;
+  const supplier = opts.supplierName?.trim() || (isVi ? 'Xưởng Rang & Nông Sản Tây Nguyên ROAR' : 'ROAR Highland Roastery & Agri Supplier');
+  const hotline = opts.companySettings?.hotline || opts.companySettings?.zalo_phone || '0904 313 192';
+  const email = opts.companySettings?.b2b_email || opts.companySettings?.contact_email || 'b2b@roarcoffee.vn';
+  const fmtVnd = (n: number) => `${formatVndNumber(Math.round(n || 0))} ₫`;
+
+  const validItems = opts.items.filter((i) => i.orderQty > 0);
+  const totalUnits = validItems.reduce((s, i) => s + i.orderQty, 0);
+  const totalEstCost = validItems.reduce((s, i) => s + i.orderQty * i.estUnitCostVnd, 0);
+
+  const letterheadHtml = renderBrandLogoHeaderHtml({
+    docBadge: isVi ? 'PHIẾU ĐẶT HÀNG NHÀ CUNG CẤP (PO)' : 'SUPPLIER PURCHASE ORDER (PO)',
+    subtitle: `${isVi ? 'Đơn vị cung ứng' : 'Supplier'}: ${supplier}`,
+    contactLine: `ROAR COFFEE® Vietnam · Hotline: ${hotline} · ${email} · roarcoffee.vn`,
+    rightMetaLines: [
+      `<strong>${isVi ? 'Mã PO:' : 'PO Number:'}</strong> ${escapeHtml(poNo)}`,
+      `<strong>${isVi ? 'Ngày lập:' : 'Issue Date:'}</strong> ${escapeHtml(today)}`,
+      `<strong>${isVi ? 'Tổng SL đặt:' : 'Total Qty:'}</strong> ${formatVndNumber(totalUnits)} ${isVi ? 'đơn vị' : 'units'}`,
+    ],
+    isVi,
+  });
+
+  const rowsHtml = validItems
+    .map((it, idx) => {
+      const lineTotal = it.orderQty * it.estUnitCostVnd;
+      const dosLabel = it.daysOfSupply >= 999 ? '—' : `${it.daysOfSupply} ${isVi ? 'ngày' : 'd'}`;
+      return `
+        <tr>
+          <td class="num" style="text-align:center;">${idx + 1}</td>
+          <td style="font-family:monospace;font-weight:700;color:#00552B;">${escapeHtml(it.sku)}</td>
+          <td>
+            <strong>${escapeHtml(isVi ? it.nameVi : it.nameEn)}</strong>
+            ${it.variantLabel ? `<div style="font-size:10px;color:#555;">${escapeHtml(it.variantLabel)}</div>` : ''}
+          </td>
+          <td class="num">${formatVndNumber(it.currentStock)}</td>
+          <td class="num">${escapeHtml(dosLabel)}</td>
+          <td class="num" style="font-weight:800;color:#003D25;">${formatVndNumber(it.orderQty)}</td>
+          <td class="num">${escapeHtml(fmtVnd(it.estUnitCostVnd))}</td>
+          <td class="num" style="font-weight:700;">${escapeHtml(fmtVnd(lineTotal))}</td>
+        </tr>`;
+    })
+    .join('');
+
+  const html = `<!doctype html>
+<html lang="${opts.lang}">
+<head>
+  <meta charset="utf-8" />
+  <title>${escapeHtml(poNo)} — ROAR COFFEE®</title>
+  <style>
+    @page { size: A4 portrait; margin: 12mm; }
+    * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    body {
+      margin: 0;
+      padding: 16px 18px;
+      font-family: "Be Vietnam Pro", "Plus Jakarta Sans", -apple-system, sans-serif;
+      color: #161616;
+      background: #ffffff;
+      font-size: 11px;
+      line-height: 1.45;
+    }
+    ${SHARED_LETTERHEAD_CSS}
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 10.5px; }
+    th { text-align: left; padding: 7px 8px; background: #003D25; color: #F8F5EF; font-size: 9.8px; text-transform: uppercase; letter-spacing: 0.04em; }
+    td { padding: 6.5px 8px; border-bottom: 1px solid #e5e7eb; vertical-align: top; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .total-bar {
+      margin-top: 14px;
+      display: flex;
+      justify-content: flex-end;
+    }
+    .total-box {
+      min-width: 280px;
+      background: #F8F5EF;
+      border: 1.5px solid #00552B;
+      border-radius: 8px;
+      padding: 10px 14px;
+    }
+    .total-row { display: flex; justify-content: space-between; margin-bottom: 4px; }
+    .total-grand { font-size: 14px; font-weight: 800; color: #00552B; border-top: 1px dashed #C6A667; padding-top: 6px; margin-top: 6px; }
+    .note-box { margin-top: 14px; padding: 10px 12px; border-radius: 6px; background: #F8F5EF; border-left: 4px solid #C6A667; font-size: 10.5px; }
+    .sign-grid { margin-top: 26px; display: grid; grid-template-columns: 1fr 1fr; gap: 28px; text-align: center; font-size: 10.5px; }
+    .sign-line { margin-top: 44px; border-top: 1px dashed #a1a1aa; padding-top: 6px; color: #525252; }
+  </style>
+</head>
+<body>
+  ${letterheadHtml}
+  <table>
+    <thead>
+      <tr>
+        <th style="text-align:center;">#</th>
+        <th>SKU</th>
+        <th>${isVi ? 'Sản phẩm & Quy cách nhập' : 'Product & Pack Spec'}</th>
+        <th class="num">${isVi ? 'Tồn kho' : 'Stock'}</th>
+        <th class="num">${isVi ? 'Còn đủ bán' : 'DOS'}</th>
+        <th class="num">${isVi ? 'SL Đặt nhập' : 'Order Qty'}</th>
+        <th class="num">${isVi ? 'Đơn giá dự kiến' : 'Est. Unit Cost'}</th>
+        <th class="num">${isVi ? 'Thành tiền' : 'Subtotal'}</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${rowsHtml}
+    </tbody>
+  </table>
+
+  <div class="total-bar">
+    <div class="total-box">
+      <div class="total-row">
+        <span>${isVi ? 'Tổng số dòng SKU:' : 'Total SKU Lines:'}</span>
+        <strong>${validItems.length}</strong>
+      </div>
+      <div class="total-row">
+        <span>${isVi ? 'Tổng số lượng đặt:' : 'Total Order Units:'}</span>
+        <strong>${formatVndNumber(totalUnits)}</strong>
+      </div>
+      <div class="total-row total-grand">
+        <span>${isVi ? 'Tổng giá trị dự kiến:' : 'Estimated PO Value:'}</span>
+        <span>${escapeHtml(fmtVnd(totalEstCost))}</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="note-box">
+    <strong>${isVi ? 'Yêu cầu chất lượng & giao nhận ROAR COFFEE®:' : 'ROAR COFFEE® Quality & Delivery Terms:'}</strong><br />
+    ${
+      isVi
+        ? '• Hàng giao phải là lô sản xuất / rang mới nhất, nguyên tem niêm phong, độ ẩm và hạn sử dụng đạt chuẩn công bố.<br />• Vui lòng đối chiếu mã SKU biến thể trên phiếu PO và đính kèm biên bản giao nhận khi nhập kho.'
+        : '• Deliver freshest roast/production lots with intact seals and full shelf-life compliance.<br />• Verify each variant SKU against this PO and attach signed delivery notes upon warehouse receipt.'
+    }
+  </div>
+
+  <div class="sign-grid">
+    <div>
+      <strong>${isVi ? 'NGƯỜI LẬP PHIẾU ĐẶT HÀNG' : 'PURCHASING OFFICER'}</strong>
+      <div class="sign-line">${isVi ? 'Phòng Cung ứng & Kho ROAR COFFEE®' : 'ROAR COFFEE® Procurement & Ops'}</div>
+    </div>
+    <div>
+      <strong>${isVi ? 'XÁC NHẬN NHÀ CUNG CẤP' : 'SUPPLIER CONFIRMATION'}</strong>
+      <div class="sign-line">${escapeHtml(supplier)}</div>
+    </div>
+  </div>
+</body>
+</html>`;
+
+  return triggerHiddenIframePrint(html, isVi, `${poNo}`);
+}
+
+
 

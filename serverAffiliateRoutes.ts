@@ -17,6 +17,7 @@ export interface AffiliateRoutesDeps {
 }
 
 const AFFILIATE_COMMISSION_RATE = 0.08; // 8% commission into ROAR Wallet
+const MAX_AFFILIATE_PRODUCTS = 24;
 const DEFAULT_FAVORITE_SLUGS = ['roar-dam-bold', 'roar-espresso-gold', 'signature-reserve'];
 const HANDLE_REGEX = /^[A-Z0-9_-]{3,24}$/;
 
@@ -109,7 +110,10 @@ function ensureUserAffiliateShop(db: any, userId: number) {
 }
 
 function hydrateAffiliateProducts(db: any, slugs: string[]) {
-  const cleanSlugs = Array.isArray(slugs) && slugs.length > 0 ? slugs.slice(0, 3) : DEFAULT_FAVORITE_SLUGS;
+  const cleanSlugs =
+    Array.isArray(slugs) && slugs.length > 0
+      ? Array.from(new Set(slugs.map((s) => String(s || '').trim()).filter(Boolean))).slice(0, MAX_AFFILIATE_PRODUCTS)
+      : DEFAULT_FAVORITE_SLUGS;
   const placeholders = cleanSlugs.map(() => '?').join(',');
   const rows = db
     .prepare(
@@ -124,14 +128,14 @@ function hydrateAffiliateProducts(db: any, slugs: string[]) {
   const bySlug = new Map(rows.map((r) => [r.slug, r]));
   let ordered = cleanSlugs.map((s) => bySlug.get(s)).filter(Boolean);
 
-  if (ordered.length < 3) {
+  if (ordered.length === 0) {
     const fallback = db
       .prepare(
         `SELECT id, slug, sku, category, sub_category, name_vi, name_en,
                 subtitle_vi, subtitle_en, description_vi, description_en,
                 price_vnd, price_usd, image_key, tasting_notes_vi, tasting_notes_en, variants_json, pricing_tiers_json
          FROM products
-         WHERE status = 'active' AND category IN ('roasted', 'roasted_beans', 'drip_bag', 'instant')
+         WHERE status = 'active' AND category IN ('roasted', 'roasted_beans', 'drip_bag', 'instant', 'nuts_snacks_cacao', 'pepper')
          ORDER BY featured DESC, id ASC LIMIT 6`
       )
       .all() as any[];
@@ -185,7 +189,7 @@ function parseShopRecord(shop: any) {
   try {
     const parsed = JSON.parse(shop.favorite_slugs_json || '[]');
     if (Array.isArray(parsed) && parsed.length > 0) {
-      favoriteSlugs = parsed.map((s) => String(s)).slice(0, 3);
+      favoriteSlugs = Array.from(new Set(parsed.map((s) => String(s)))).slice(0, MAX_AFFILIATE_PRODUCTS);
     }
   } catch {
     favoriteSlugs = DEFAULT_FAVORITE_SLUGS;
@@ -359,9 +363,10 @@ export function registerAffiliateRoutes(app: Express, db: any, deps: AffiliateRo
     const brewStyle = String(body.brewStyle || current.brew_style || 'Phin Truyền Thống').trim().slice(0, 48);
 
     const rawSlugs: string[] = Array.isArray(body.favoriteSlugs)
-      ? body.favoriteSlugs.map((s: unknown) => String(s || '').trim()).filter(Boolean).slice(0, 3)
+      ? body.favoriteSlugs.map((s: unknown) => String(s || '').trim()).filter(Boolean).slice(0, MAX_AFFILIATE_PRODUCTS)
       : [];
-    const favoriteSlugs: string[] = rawSlugs.length > 0 ? Array.from(new Set(rawSlugs)).slice(0, 3) : DEFAULT_FAVORITE_SLUGS;
+    const favoriteSlugs: string[] =
+      rawSlugs.length > 0 ? Array.from(new Set(rawSlugs)).slice(0, MAX_AFFILIATE_PRODUCTS) : DEFAULT_FAVORITE_SLUGS;
 
     const cleanNotes: Record<string, string> = {};
     if (body.notesBySlug && typeof body.notesBySlug === 'object' && !Array.isArray(body.notesBySlug)) {

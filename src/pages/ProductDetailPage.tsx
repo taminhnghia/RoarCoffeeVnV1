@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, BookOpen, Camera, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, Expand, Flame, Gamepad2, Gift, Heart, HelpCircle, Link2, RefreshCw, Share2, ShieldAlert, ShoppingBag, Star, Tag, X } from 'lucide-react';
+import { ArrowLeft, Bell, BookOpen, Camera, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, Expand, Flame, Gamepad2, Gift, Heart, HelpCircle, Link2, RefreshCw, Share2, ShieldAlert, ShoppingBag, Star, Tag, X } from 'lucide-react';
 import { B2BInquiryModal } from '../components/B2BInquiryModal';
 import { CafeMarginCalculator } from '../components/CafeMarginCalculator';
 import { CoffeeCompareButton } from '../components/CoffeeCompareBar';
@@ -12,7 +12,7 @@ import { useI18n } from '../i18n/I18nContext';
 import { type Product, useStore } from '../context/StoreContext';
 import { getProductGallery } from '../lib/media';
 import { localizeBrewingMethod, localizeCoffeeType, localizeJournalCategory, localizeVariantLabel } from '../lib/i18nHelpers';
-import { resolveVolumeTier } from '../lib/pricing';
+import { applyRetailPackDiscount, RETAIL_PACK_DISCOUNT_TIERS, RETAIL_VOLUME_DISCOUNT_CATEGORIES, resolveVolumeTier } from '../lib/pricing';
 import { updateCustomSeoHead, upsertJsonLd } from '../lib/routeSeo';
 import { fetchJournalWithFallback, fetchProductBySlugWithFallback, fetchProductsWithFallback } from '../lib/staticFallback';
 import { getArticlesForProduct } from '../lib/journalEcosystem';
@@ -20,6 +20,7 @@ import { buildCanonicalShareUrl } from '../lib/socialShare';
 import { SocialShareBar } from '../components/SocialShareBar';
 import { ProductRichDetailSection } from '../components/ProductRichDetailSection';
 import { RoastedGuidelineTastingCard } from '../components/RoastedGuidelineTastingCard';
+import { RoarQaHub } from '../components/RoarQaHub';
 import {
   isGiftOrVoucherOrMerchProduct,
   isGiftVoucherProduct,
@@ -28,13 +29,6 @@ import {
 import { getProductRichDossier } from '../lib/productRichDetails';
 import { matchVariantIndexByTasteDna, readTasteDna } from '../lib/memberPreferences';
 import { createWaxSealGiftCard } from '../lib/growthCloudService';
-import {
-  getDefaultVariantIndex,
-  getProductSellablePriceSummary,
-  getVariantAvailabilityMeta,
-  isVariantBuyable,
-  NUTS_SNACKS_GROUPS,
-} from '../../shared/nutsSnacksCatalog';
 
 export const ProductDetailPage: React.FC = () => {
   const { slug } = useParams<{ slug: string }>();
@@ -60,8 +54,6 @@ export const ProductDetailPage: React.FC = () => {
   const [product, setProduct] = useState<Product | null>(null);
   const [reviews, setReviews] = useState<any[]>([]);
   const [related, setRelated] = useState<Product[]>([]);
-  const [crossSell, setCrossSell] = useState<Product[]>([]);
-  const [crossSellVariantMap, setCrossSellVariantMap] = useState<Record<number, number>>({});
   const [selectedVariantIdx, setSelectedVariantIdx] = useState(0);
   const [sendingWaxGift, setSendingWaxGift] = useState(false);
   const [autoMatchedGrind, setAutoMatchedGrind] = useState(false);
@@ -101,12 +93,37 @@ export const ProductDetailPage: React.FC = () => {
   const [showStickyBuy, setShowStickyBuy] = useState(false);
   const buyBoxRef = useRef<HTMLDivElement | null>(null);
   const [journalArticles, setJournalArticles] = useState<any[]>([]);
+  const [nutsPairingProducts, setNutsPairingProducts] = useState<Product[]>([]);
+  const [restockOpen, setRestockOpen] = useState(false);
+  const [restockName, setRestockName] = useState('');
+  const [restockPhone, setRestockPhone] = useState('');
+  const [restockEmail, setRestockEmail] = useState('');
+  const [restockSubmitting, setRestockSubmitting] = useState(false);
+  const [restockSaved, setRestockSaved] = useState(false);
 
   useEffect(() => {
     fetchJournalWithFallback()
       .then((list) => setJournalArticles(Array.isArray(list) ? list : []))
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (!product) return;
+    const isCoffeeCat = ['roasted', 'roasted_beans', 'drip_bag', 'instant'].includes(product.category);
+    if (!isCoffeeCat) {
+      setNutsPairingProducts([]);
+      return;
+    }
+    const flagshipOrder = ['ROAR-HT-DM', 'ROAR-HT-DN', 'ROAR-HT-MX5'];
+    fetchProductsWithFallback(new URLSearchParams({ category: 'nuts_snacks_cacao' }))
+      .then((list) => {
+        const picked = flagshipOrder
+          .map((sku) => list.find((item) => item.sku === sku))
+          .filter((item): item is Product => Boolean(item));
+        setNutsPairingProducts(picked);
+      })
+      .catch(() => setNutsPairingProducts([]));
+  }, [product?.id, product?.category]);
 
   const matchedJournalArticles = useMemo(
     () => (product ? getArticlesForProduct(product, journalArticles) : []),
@@ -129,19 +146,14 @@ export const ProductDetailPage: React.FC = () => {
         recordRecentlyViewed(d.product);
         setReviews(d.reviews || []);
         setRelated(d.related || []);
-        setCrossSell(Array.isArray(d.crossSell) ? d.crossSell : []);
-        const dnaMatchIdx =
-          d.product.category === 'nuts_snacks_cacao'
-            ? -1
-            : matchVariantIndexByTasteDna(d.product.variants, readTasteDna(user?.id));
+        const dnaMatchIdx = matchVariantIndexByTasteDna(d.product.variants, readTasteDna(user?.id));
         if (dnaMatchIdx >= 0) {
           setSelectedVariantIdx(dnaMatchIdx);
           setAutoMatchedGrind(true);
         } else {
-          setSelectedVariantIdx(getDefaultVariantIndex(d.product.variants, d.product.status));
+          setSelectedVariantIdx(0);
           setAutoMatchedGrind(false);
         }
-        setQuantity(1);
         setActiveImageIdx(0);
         trackRecentlyViewed(d.product.slug);
         try {
@@ -202,10 +214,10 @@ export const ProductDetailPage: React.FC = () => {
               ? { labelVi: 'Cà phê phin giấy', labelEn: 'Drip Bag Coffee', to: '/coffee/ca-phe-phin-giay' }
               : product.category === 'instant'
                 ? { labelVi: 'Cà phê Hòa tan', labelEn: 'Instant Coffee', to: '/coffee/instant' }
-                : product.category === 'pepper'
-                  ? { labelVi: 'Tiêu Tây Nguyên', labelEn: 'Highland Pepper', to: '/coffee/pepper' }
-                  : product.category === 'nuts_snacks_cacao'
-                    ? { labelVi: 'Hạt, Đồ ăn nhẹ & Cacao', labelEn: 'Nuts, Snacks & Cacao', to: '/coffee/hat-do-an-nhe-cacao' }
+                : product.category === 'nuts_snacks_cacao'
+                  ? { labelVi: 'Hạt, Đồ ăn nhẹ & Cacao', labelEn: 'Nuts, Snacks & Cacao', to: '/coffee/hat-do-an-nhe-cacao' }
+                  : product.category === 'pepper'
+                    ? { labelVi: 'Tiêu Tây Nguyên', labelEn: 'Highland Pepper', to: '/coffee/pepper' }
                     : { labelVi: 'Cà phê Rang xay', labelEn: 'Roasted Coffee', to: '/coffee/roasted' };
     setCustomBreadcrumb([
       { labelVi: 'Cửa hàng', labelEn: 'Shop', to: '/shop' },
@@ -216,13 +228,9 @@ export const ProductDetailPage: React.FC = () => {
     const pTitle = `${lang === 'vi' ? product.name_vi : product.name_en} (${product.sku}) | ROAR COFFEE®`;
     const pDesc =
       (lang === 'vi' ? product.description_vi : product.description_en)?.slice(0, 155) ||
-      (product.category === 'nuts_snacks_cacao'
-        ? lang === 'vi'
-          ? `${product.name_vi} — danh mục Hạt, Đồ ăn nhẹ & Cacao tại ROAR COFFEE®.`
-          : `${product.name_en} — Nuts, Snacks & Cacao collection at ROAR COFFEE®.`
-        : lang === 'vi'
-          ? `${product.name_vi} chính hãng ROAR COFFEE® — rang mộc chuẩn COA, giao hàng toàn quốc.`
-          : `${product.name_en} by ROAR COFFEE® — fresh Vietnamese roast & verified COA standards.`);
+      (lang === 'vi'
+        ? `${product.name_vi} chính hãng ROAR COFFEE® — rang mộc chuẩn COA, giao hàng toàn quốc.`
+        : `${product.name_en} by ROAR COFFEE® — fresh Vietnamese roast & verified COA standards.`);
     updateCustomSeoHead({
       title: pTitle,
       description: pDesc,
@@ -294,23 +302,6 @@ export const ProductDetailPage: React.FC = () => {
                 a: t(
                   'Đóng nắp kín ngay sau khi sử dụng, đặt ở nơi khô ráo, thoáng mát, tránh hơi ẩm trực tiếp từ bếp đun. Hạn sử dụng 24 tháng.',
                   'Keep the lid tightly sealed in a cool, dry pantry away from cooking steam. Best aroma within 24 months.'
-                ),
-              },
-            ]
-        : product.category === 'nuts_snacks_cacao'
-          ? [
-              {
-                q: t('Tôi có thể mua nhiều quy cách của cùng một sản phẩm trong một đơn hàng không?', 'Can I purchase multiple pack sizes of the same product in one order?'),
-                a: t(
-                  'Có. Mỗi quy cách có mã SKU, khối lượng và tồn kho độc lập. Khi thêm hai quy cách khác nhau vào giỏ hàng, hệ thống tách thành hai dòng riêng biệt để bạn dễ kiểm tra số lượng và tổng tiền.',
-                  'Yes. Each pack size has its own SKU, weight, and stock count. Adding two variants of the same product creates two separate lines in your cart.'
-                ),
-              },
-              {
-                q: t('Khối lượng sản phẩm còn vỏ và tách vỏ được hiển thị như thế nào?', 'How are in-shell vs. kernel weights displayed?'),
-                a: t(
-                  'Các sản phẩm bán nguyên vỏ (như mắc ca nứt vỏ, hạnh nhân rang bơ còn vỏ, óc chó nguyên vỏ, hạt dẻ cười còn vỏ) đều được ghi rõ "Khối lượng gồm vỏ". Riêng điều rang muối vỏ lụa ghi rõ "Còn vỏ lụa" trên trang sản phẩm.',
-                  'Products sold in-shell clearly display "Weight includes shell", while salted skin-on cashews note "Skin-on" directly on the product page.'
                 ),
               },
             ]
@@ -430,52 +421,30 @@ export const ProductDetailPage: React.FC = () => {
   };
   const effectiveSku = activeVariant.sku || product.sku;
   const effectiveImageKey = activeVariant.imageKey || product.image_key;
-  const effectiveUnitVnd = activeTier ? activeTier.priceVnd : activeVariant.priceVnd;
-  const effectiveUnitUsd = activeTier ? activeTier.priceUsd : activeVariant.priceUsd;
+  const baseUnitVnd = activeTier ? activeTier.priceVnd : activeVariant.priceVnd;
+  const baseUnitUsd = activeTier ? activeTier.priceUsd : activeVariant.priceUsd;
+  const isRetailVolumeEligible =
+    !hasVolumeTiers &&
+    product.category !== 'green_bean' &&
+    RETAIL_VOLUME_DISCOUNT_CATEGORIES.has(product.category);
+  const retailPackPricing = isRetailVolumeEligible
+    ? applyRetailPackDiscount(baseUnitVnd, baseUnitUsd, quantity, product.category)
+    : null;
+  const effectiveUnitVnd = retailPackPricing ? retailPackPricing.unitPriceVnd : baseUnitVnd;
+  const effectiveUnitUsd = retailPackPricing ? retailPackPricing.unitPriceUsd : baseUnitUsd;
+  const effectiveVariantStock =
+    typeof activeVariant.stock === 'number' ? activeVariant.stock : product.inventory;
   const wished = wishlist.includes(product.slug);
   const isGreen = product.category === 'green_bean';
-  const isNutsSnacks = product.category === 'nuts_snacks_cacao';
   const isGiftVoucher = isGiftVoucherProduct(product);
   const isMerchandise = isMerchandiseProduct(product);
   const isGiftOrMerch = isGiftOrVoucherOrMerchProduct(product);
-  const variantBuyable = hasVolumeTiers ? true : isVariantBuyable(activeVariant, product.status);
-  const variantAvail = getVariantAvailabilityMeta(activeVariant, product.status);
-  const hasAnyBuyableSibling = product.variants.some((v, idx) => idx !== selectedVariantIdx && isVariantBuyable(v, product.status));
-  const nutsGroupMeta = isNutsSnacks
-    ? NUTS_SNACKS_GROUPS.find((g) => g.subCategoryVi === product.sub_category || g.key === product.sub_category)
-    : undefined;
-  const activeVariantDisplayLabel =
-    lang === 'en' && activeVariant.labelEn
-      ? activeVariant.labelEn
-      : localizeVariantLabel(activeVariant.label, lang);
 
   const handleAdd = (goCheckout = false) => {
-    if (!variantBuyable) {
-      showToast(
-        lang === 'vi'
-          ? `${variantAvail.labelVi} — vui lòng chọn quy cách còn hàng.`
-          : `${variantAvail.labelEn} — please choose an available pack size.`
-      );
-      return;
-    }
-    if (
-      typeof activeVariant.inventory === 'number' &&
-      Number.isFinite(activeVariant.inventory) &&
-      activeVariant.inventory > 0 &&
-      quantity > activeVariant.inventory
-    ) {
-      showToast(
-        lang === 'vi'
-          ? `Quy cách này chỉ còn ${activeVariant.inventory} sản phẩm trong kho.`
-          : `Only ${activeVariant.inventory} units left for this variant.`
-      );
-      return;
-    }
     addToCart({
       productId: product.id,
       slug: product.slug,
       sku: effectiveSku,
-      variantId: activeVariant.id,
       nameVi: product.name_vi,
       nameEn: product.name_en,
       variantLabel: hasVolumeTiers
@@ -483,6 +452,9 @@ export const ProductDetailPage: React.FC = () => {
         : activeVariant.label,
       unitPriceVnd: effectiveUnitVnd,
       unitPriceUsd: effectiveUnitUsd,
+      baseUnitPriceVnd: baseUnitVnd,
+      baseUnitPriceUsd: baseUnitUsd,
+      category: product.category,
       quantity,
       imageKey: effectiveImageKey,
       unit: hasVolumeTiers ? 'kg' : 'unit',
@@ -490,6 +462,49 @@ export const ProductDetailPage: React.FC = () => {
     });
     showToast(t('Đã thêm sản phẩm vào giỏ hàng', 'Added to shopping bag'));
     if (goCheckout) navigate(localePath('/checkout'));
+  };
+
+  const handleRestockSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const phone = (restockPhone || user?.phone || '').trim();
+    const email = (restockEmail || user?.email || '').trim();
+    const name = (restockName || user?.fullName || '').trim();
+    if (!phone && !email) {
+      showToast(t('Vui lòng nhập Số điện thoại hoặc Email để nhận báo hàng.', 'Please enter your phone or email.'));
+      return;
+    }
+    setRestockSubmitting(true);
+    try {
+      const res = await apiFetch('/api/restock-alerts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          productId: product.id,
+          productSlug: product.slug,
+          productName: product.name_vi,
+          sku: effectiveSku,
+          variantLabel: activeVariant.label,
+          customerName: name,
+          phone,
+          email,
+          desiredQty: Math.max(1, quantity),
+        }),
+      });
+      if (res.ok) {
+        setRestockSaved(true);
+        showToast(
+          t(
+            'Đã đăng ký! ROAR sẽ nhắn tin báo ngay khi mẻ mới hoặc hàng về kho.',
+            'Subscribed! ROAR will notify you as soon as this SKU is restocked.'
+          )
+        );
+      } else {
+        const d = await res.json().catch(() => ({}));
+        showToast(d.error || t('Không thể gửi yêu cầu lúc này.', 'Could not save alert right now.'));
+      }
+    } finally {
+      setRestockSubmitting(false);
+    }
   };
 
   const handleReviewPhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -609,10 +624,10 @@ export const ProductDetailPage: React.FC = () => {
                   ? '/coffee/ca-phe-phin-giay'
                   : product.category === 'instant'
                     ? '/coffee/instant'
-                    : product.category === 'pepper'
-                      ? '/coffee/pepper'
-                      : isNutsSnacks
-                        ? '/coffee/hat-do-an-nhe-cacao'
+                    : product.category === 'nuts_snacks_cacao'
+                      ? '/coffee/hat-do-an-nhe-cacao'
+                      : product.category === 'pepper'
+                        ? '/coffee/pepper'
                         : '/shop'
         )}
         className="hidden sm:inline-flex items-center gap-1.5 text-xs font-medium text-[#202020]/70 dark:text-[#F1EFEA]/70 hover:text-[#00552B] dark:hover:text-[#C6A667]"
@@ -629,10 +644,10 @@ export const ProductDetailPage: React.FC = () => {
                   ? t('Quay lại Cà phê phin giấy', 'Back to Drip Bag Coffee')
                   : product.category === 'instant'
                     ? t('Quay lại Cà phê Hòa tan', 'Back to Instant Coffee')
-                    : product.category === 'pepper'
-                      ? t('Quay lại Tiêu Tây Nguyên', 'Back to Highland Pepper')
-                      : isNutsSnacks
-                        ? t('Quay lại Hạt, Đồ ăn nhẹ & Cacao', 'Back to Nuts, Snacks & Cacao')
+                    : product.category === 'nuts_snacks_cacao'
+                      ? t('Quay lại Hạt, Đồ ăn nhẹ & Cacao', 'Back to Nuts, Snacks & Cacao')
+                      : product.category === 'pepper'
+                        ? t('Quay lại Tiêu Tây Nguyên', 'Back to Highland Pepper')
                         : t('Quay lại danh mục', 'Back to Shop')}
         </span>
       </Link>
@@ -642,25 +657,29 @@ export const ProductDetailPage: React.FC = () => {
         const gallery = getProductGallery({ ...product, image_key: effectiveImageKey });
         const safeIdx = activeImageIdx < gallery.length ? activeImageIdx : 0;
         const currentSlide = gallery[safeIdx];
-        const otherSlides = gallery
-          .map((slide, idx) => ({ slide, idx }))
-          .filter(({ idx }) => idx !== safeIdx);
         return (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-8 lg:gap-10 items-start">
-            <div className="lg:col-span-6 space-y-2 sm:space-y-2.5 max-w-[520px] w-full mx-auto">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 lg:gap-6 items-start">
+            <div className="lg:col-span-5 space-y-2 sm:space-y-2.5 max-w-[500px] lg:max-w-none w-full mx-auto lg:mx-0 lg:sticky lg:top-24">
               <div className="relative aspect-[4/5] rounded-xl overflow-hidden bg-white dark:bg-[#16221C] border border-[#202020]/10 dark:border-white/10 group">
-                <MediaImage
-                  imageKey={currentSlide.imageKey}
-                  alt={lang === 'vi' ? `${product.name_vi} — ${currentSlide.captionVi}` : `${product.name_en} — ${currentSlide.captionEn}`}
-                  brandMark="top-left"
-                  className={`w-full h-full object-cover transition-transform duration-300 ${
-                    currentSlide.imageClassName || 'group-hover:scale-[1.02]'
-                  }`}
-                />
-                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 via-black/30 to-transparent px-3 py-2 flex items-end justify-between gap-2">
-                  <p className="text-[11px] sm:text-xs text-white/95 font-medium truncate">
-                    {lang === 'vi' ? currentSlide.captionVi : currentSlide.captionEn}
-                  </p>
+                <div className="w-full h-full overflow-hidden">
+                  <MediaImage
+                    imageKey={currentSlide.imageKey}
+                    alt={lang === 'vi' ? `${product.name_vi} — ${currentSlide.captionVi}` : `${product.name_en} — ${currentSlide.captionEn}`}
+                    brandMark="top-left"
+                    className={`w-full h-full object-cover transition-transform duration-500 ${currentSlide.imageClass || 'group-hover:scale-[1.02]'}`}
+                  />
+                </div>
+                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/35 to-transparent px-3 py-2.5 flex items-end justify-between gap-2">
+                  <div className="min-w-0">
+                    {(currentSlide.angleBadgeVi || currentSlide.angleBadgeEn) && (
+                      <span className="inline-block text-[10px] font-semibold uppercase tracking-wider text-[#C6A667] mb-0.5">
+                        {lang === 'vi' ? currentSlide.angleBadgeVi : currentSlide.angleBadgeEn}
+                      </span>
+                    )}
+                    <p className="text-[11px] sm:text-xs text-white/95 font-medium truncate">
+                      {lang === 'vi' ? currentSlide.captionVi : currentSlide.captionEn}
+                    </p>
+                  </div>
                   <span className="font-mono text-[10px] sm:text-[11px] text-[#C6A667] shrink-0 tabular-nums">
                     {safeIdx + 1} / {gallery.length}
                   </span>
@@ -691,36 +710,48 @@ export const ProductDetailPage: React.FC = () => {
                 </button>
               </div>
 
-              {/* Single-Row Thumbnail Strip: excludes the active image shown above (4-col row or horizontal 1-row carousel) */}
-              {otherSlides.length > 0 && (
+              {/* Multi-Angle Thumbnail Strip: shows Main + all 3+ additional shooting angles clearly */}
+              {gallery.length > 1 && (
                 <div
                   className={
-                    otherSlides.length === 2
-                      ? 'grid grid-cols-2 gap-2'
-                      : otherSlides.length === 3
-                        ? 'grid grid-cols-3 gap-2'
-                        : otherSlides.length <= 4
-                          ? 'grid grid-cols-4 gap-2'
-                          : 'flex flex-nowrap gap-2 overflow-x-auto snap-x snap-mandatory no-scrollbar pb-0.5'
+                    gallery.length <= 4
+                      ? 'grid grid-cols-4 gap-2'
+                      : 'flex flex-nowrap gap-2 overflow-x-auto snap-x snap-mandatory no-scrollbar pb-0.5'
                   }
                 >
-                  {otherSlides.map(({ slide, idx }) => (
-                    <button
-                      key={`${slide.imageKey}-${idx}`}
-                      type="button"
-                      onClick={() => setActiveImageIdx(idx)}
-                      aria-label={lang === 'vi' ? slide.captionVi : slide.captionEn}
-                      className={`${
-                        otherSlides.length <= 4 ? 'w-full' : 'w-[23.5%] shrink-0 snap-start'
-                      } aspect-[4/5] rounded-lg overflow-hidden border border-[#202020]/10 dark:border-white/10 opacity-85 hover:opacity-100 hover:border-[#00552B] dark:hover:border-[#C6A667] transition-all cursor-pointer`}
-                    >
-                      <MediaImage
-                        imageKey={slide.imageKey}
-                        alt={lang === 'vi' ? slide.captionVi : slide.captionEn}
-                        className={`w-full h-full object-cover ${slide.imageClassName || ''}`}
-                      />
-                    </button>
-                  ))}
+                  {gallery.map((slide, idx) => {
+                    const isActive = idx === safeIdx;
+                    const badge =
+                      lang === 'vi'
+                        ? slide.angleBadgeVi || (idx === 0 ? 'Góc chính' : `Góc ${idx + 1}`)
+                        : slide.angleBadgeEn || (idx === 0 ? 'Front' : `Angle ${idx + 1}`);
+                    return (
+                      <button
+                        key={`${slide.imageKey}-${slide.angleId || idx}`}
+                        type="button"
+                        onClick={() => setActiveImageIdx(idx)}
+                        aria-label={lang === 'vi' ? slide.captionVi : slide.captionEn}
+                        className={`relative ${
+                          gallery.length <= 4 ? 'w-full' : 'w-[23.5%] shrink-0 snap-start'
+                        } aspect-[4/5] rounded-lg overflow-hidden border transition-all cursor-pointer ${
+                          isActive
+                            ? 'border-[#00552B] dark:border-[#C6A667] ring-2 ring-[#00552B]/25 dark:ring-[#C6A667]/35 opacity-100'
+                            : 'border-[#202020]/10 dark:border-white/10 opacity-80 hover:opacity-100 hover:border-[#00552B]/60 dark:hover:border-[#C6A667]/60'
+                        }`}
+                      >
+                        <div className="w-full h-full overflow-hidden">
+                          <MediaImage
+                            imageKey={slide.imageKey}
+                            alt={lang === 'vi' ? slide.captionVi : slide.captionEn}
+                            className={`w-full h-full object-cover ${slide.imageClass || ''}`}
+                          />
+                        </div>
+                        <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent px-1.5 py-1 text-[9px] sm:text-[10px] font-medium text-white/95 truncate text-center">
+                          {badge}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               )}
 
@@ -755,11 +786,7 @@ export const ProductDetailPage: React.FC = () => {
                         imageKey={currentSlide.imageKey}
                         alt={lang === 'vi' ? currentSlide.captionVi : currentSlide.captionEn}
                         brandMark="top-left"
-                        className={`w-full h-full ${
-                          currentSlide.imageClassName
-                            ? `object-cover ${currentSlide.imageClassName}`
-                            : 'object-contain'
-                        }`}
+                        className={`w-full h-full object-cover ${currentSlide.imageClass || ''}`}
                       />
                     </div>
                     <div className="flex items-center justify-between text-xs text-white/85">
@@ -788,7 +815,7 @@ export const ProductDetailPage: React.FC = () => {
 
         <div
           ref={buyBoxRef}
-          className="lg:col-span-6 bg-white dark:bg-[#16221C] rounded-xl border border-[#202020]/10 dark:border-white/10 p-3.5 sm:p-6 lg:p-7 space-y-3.5 sm:space-y-5"
+          className="lg:col-span-7 bg-white dark:bg-[#16221C] rounded-xl border border-[#202020]/10 dark:border-white/10 p-3.5 sm:p-5 lg:p-6 space-y-3.5 sm:space-y-4"
         >
           <div className="space-y-1 sm:space-y-1.5">
             <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] sm:text-xs text-[#00552B] dark:text-[#C6A667] font-mono">
@@ -796,20 +823,11 @@ export const ProductDetailPage: React.FC = () => {
                 {t('Mã SP:', 'SKU:')} {effectiveSku}
                 {product.sub_category && hasVolumeTiers ? ` (${product.sub_category})` : ''}
                 {product.barcode ? ` · Barcode: ${product.barcode}` : ''}
-                {isNutsSnacks ? (
-                  <>
-                    {nutsGroupMeta ? ` · ${lang === 'vi' ? nutsGroupMeta.labelVi : nutsGroupMeta.labelEn}` : ''}
-                    {product.grading_spec ? ` · ${product.grading_spec}` : ''}
-                  </>
-                ) : (
-                  <>
-                    {' · '}
-                    {localizeCoffeeType(product.coffee_type, lang)}
-                  </>
-                )}
+                {' · '}
+                {localizeCoffeeType(product.coffee_type, lang)}
               </span>
               <div className="flex items-center gap-2 shrink-0">
-                {!isNutsSnacks && <CoffeeCompareButton product={product} compact />}
+                <CoffeeCompareButton product={product} compact />
                 <button
                   type="button"
                   onClick={() => toggleWishlist(product.slug)}
@@ -823,42 +841,54 @@ export const ProductDetailPage: React.FC = () => {
             <h1 className="text-lg sm:text-xl lg:text-2xl font-bold leading-snug text-[#202020] dark:text-[#F1EFEA]">
               {lang === 'vi' ? product.name_vi : product.name_en}
             </h1>
-            {(lang === 'vi' ? product.subtitle_vi : product.subtitle_en) && (
-              <p className="text-xs sm:text-sm text-[#00552B] dark:text-[#C6A667] font-medium leading-snug">
-                {lang === 'vi' ? product.subtitle_vi : product.subtitle_en}
-              </p>
-            )}
+            <p className="text-xs sm:text-sm text-[#00552B] dark:text-[#C6A667] font-medium leading-snug">
+              {lang === 'vi' ? product.subtitle_vi : product.subtitle_en}
+            </p>
           </div>
 
           <div className="flex flex-wrap items-baseline justify-between gap-2 border-y border-[#202020]/10 dark:border-white/10 py-2.5 sm:py-3.5">
             <div className="space-y-1">
-              <div className="text-xl sm:text-2xl font-bold text-[#202020] dark:text-[#F1EFEA] tabular-nums leading-tight">
-                {formatPrice(effectiveUnitVnd, effectiveUnitUsd)}
-                {hasVolumeTiers && <span className="text-sm font-medium opacity-75"> / kg</span>}
+              <div className="flex flex-wrap items-baseline gap-2 leading-tight">
+                <span className="text-xl sm:text-2xl font-bold text-[#202020] dark:text-[#F1EFEA] tabular-nums">
+                  {formatPrice(effectiveUnitVnd, effectiveUnitUsd)}
+                  {hasVolumeTiers && <span className="text-sm font-medium opacity-75"> / kg</span>}
+                </span>
+                {retailPackPricing && retailPackPricing.discountPct > 0 && (
+                  <>
+                    <span className="text-sm line-through text-[#202020]/45 dark:text-white/45 tabular-nums">
+                      {formatPrice(baseUnitVnd, baseUnitUsd)}
+                    </span>
+                    <span className="text-xs font-mono font-bold text-[#00552B] dark:text-[#C6A667]">
+                      -{retailPackPricing.discountPct}%
+                    </span>
+                  </>
+                )}
               </div>
               {activeTier && (
                 <div className="text-xs font-semibold text-[#00552B] dark:text-[#C6A667]">
                   {t('Mức áp dụng:', 'Active Tier:')} {lang === 'vi' ? activeTier.labelVi : activeTier.labelEn}
                 </div>
               )}
-              {isNutsSnacks && (
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#202020]/70 dark:text-[#F1EFEA]/75 tabular-nums">
-                  <span className="font-semibold text-[#00552B] dark:text-[#C6A667]">{activeVariantDisplayLabel}</span>
-                  {activeVariant.packCount && activeVariant.unitWeightGrams ? (
-                    <span>
-                      · {activeVariant.packCount} {t('gói', 'packs')} × {activeVariant.unitWeightGrams} g ({t('tịnh', 'net')} {activeVariant.weightGrams || activeVariant.packCount * activeVariant.unitWeightGrams} g)
-                    </span>
-                  ) : activeVariant.weightGrams ? (
-                    <span>· {t('Khối lượng:', 'Weight:')} {activeVariant.weightGrams} g</span>
-                  ) : null}
-                  {(activeVariant.grossWeightNoteVi || activeVariant.grossWeightNoteEn) && (
-                    <span className="font-semibold text-amber-800 dark:text-amber-300">
-                      · {lang === 'vi' ? activeVariant.grossWeightNoteVi : activeVariant.grossWeightNoteEn}
-                    </span>
-                  )}
-                </div>
-              )}
-              {!isGreen && !isGiftOrMerch && !isNutsSnacks && product.category !== 'pepper' && (() => {
+              {!isGreen && !isGiftOrMerch && product.category !== 'pepper' && (() => {
+                if (product.category === 'nuts_snacks_cacao') {
+                  const gMatch = activeVariant.label.match(/(\d+(?:\.\d+)?)\s*g/i);
+                  const boxMatch = activeVariant.label.match(/(\d+)\s*gói/i);
+                  const grams = activeVariant.weightGrams || activeVariant.weightG || (gMatch ? Number(gMatch[1]) : 250);
+                  const servings = boxMatch ? Math.max(1, Number(boxMatch[1])) : Math.max(1, Math.round(grams / 30));
+                  const perServingVnd = Math.round(effectiveUnitVnd / servings);
+                  const perServingUsd = Number((effectiveUnitUsd / servings).toFixed(2));
+                  return (
+                    <div className="flex items-center gap-1.5 text-xs text-[#00552B] dark:text-[#C6A667] font-medium pt-0.5 tabular-nums">
+                      <Clock className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        {t(
+                          `Khẩu phần gợi ý: ~${servings} lần dùng (${boxMatch ? '1 gói' : '30g'}/lần) · ${formatPrice(perServingVnd, perServingUsd)}/lần`,
+                          `Est. Servings: ~${servings} servings · ${formatPrice(perServingVnd, perServingUsd)}/serving`
+                        )}
+                      </span>
+                    </div>
+                  );
+                }
                 let estCups = 0;
                 if (hasVolumeTiers) {
                   estCups = 50; // 1kg / 20g
@@ -893,25 +923,11 @@ export const ProductDetailPage: React.FC = () => {
                 );
               })()}
             </div>
-            {isNutsSnacks ? (
-              <span
-                className={`text-xs font-semibold tabular-nums ${
-                  variantAvail.code === 'in_stock'
-                    ? 'text-[#00552B] dark:text-[#6EE7A8]'
-                    : variantAvail.code === 'pending_stock'
-                      ? 'text-amber-700 dark:text-amber-300'
-                      : 'text-red-600 dark:text-red-400'
-                }`}
-              >
-                {lang === 'vi' ? variantAvail.labelVi : variantAvail.labelEn}
-              </span>
-            ) : (
-              <span className="text-xs text-[#202020]/65 dark:text-[#F1EFEA]/65 tabular-nums">
-                {product.inventory > 0
-                  ? t(`Tồn kho tham chiếu: ${product.inventory}${hasVolumeTiers ? ' kg' : ''}`, `Ref. Stock: ${product.inventory}${hasVolumeTiers ? ' kg' : ''}`)
-                  : t('Cấu hình theo đơn đặt hàng', 'Configurable on Request')}
-              </span>
-            )}
+            <span className="text-xs text-[#202020]/65 dark:text-[#F1EFEA]/65 tabular-nums">
+              {product.inventory > 0
+                ? t(`Tồn kho tham chiếu: ${product.inventory}${hasVolumeTiers ? ' kg' : ''}`, `Ref. Stock: ${product.inventory}${hasVolumeTiers ? ' kg' : ''}`)
+                : t('Cấu hình theo đơn đặt hàng', 'Configurable on Request')}
+            </span>
           </div>
 
           <p className="text-sm text-[#202020]/80 dark:text-[#F1EFEA]/80 leading-relaxed">
@@ -986,62 +1002,91 @@ export const ProductDetailPage: React.FC = () => {
                   )}
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {product.variants.map((v, idx) => {
-                    const vBuyable = isVariantBuyable(v, product.status);
-                    const vAvail = getVariantAvailabilityMeta(v, product.status);
-                    return (
-                      <button
-                        key={v.id || v.sku || v.label}
-                        type="button"
-                        onClick={() => {
-                          setSelectedVariantIdx(idx);
-                          setAutoMatchedGrind(false);
-                          setQuantity(1);
-                          if (v.imageKey) setActiveImageIdx(0);
-                        }}
-                        className={`min-h-[58px] px-3.5 py-2.5 rounded-lg border text-left text-xs transition-colors cursor-pointer ${
-                          idx === selectedVariantIdx
-                            ? vBuyable
-                              ? 'border-[#00552B] dark:border-[#C6A667] bg-[#00552B]/6 dark:bg-[#00552B]/30 text-[#003D25] dark:text-[#C6A667] font-semibold'
-                              : 'border-amber-600/60 dark:border-amber-400/60 bg-amber-50/70 dark:bg-amber-950/30 text-[#202020] dark:text-[#F1EFEA] font-semibold'
-                            : 'border-[#202020]/15 dark:border-white/15 text-[#202020]/80 dark:text-[#F1EFEA]/80 hover:border-[#00552B]/40'
-                        } ${!vBuyable ? 'opacity-80' : ''}`}
-                      >
-                        <span className="flex items-center justify-between gap-2">
-                          <span className="truncate">
-                            {lang === 'en' && v.labelEn ? v.labelEn : localizeVariantLabel(v.label, lang)}
-                          </span>
-                          {!vBuyable && (
-                            <span className="text-[10px] font-semibold text-amber-700 dark:text-amber-300 shrink-0">
-                              {lang === 'vi' ? vAvail.labelVi : vAvail.labelEn}
+                  {product.variants.map((v, idx) => (
+                    <button
+                      key={v.sku || v.label}
+                      type="button"
+                      onClick={() => {
+                        setSelectedVariantIdx(idx);
+                        setAutoMatchedGrind(false);
+                        if (v.imageKey) setActiveImageIdx(0);
+                      }}
+                      className={`min-h-[54px] px-3.5 py-2.5 rounded-lg border text-left text-xs transition-colors cursor-pointer ${
+                        idx === selectedVariantIdx
+                          ? 'border-[#00552B] dark:border-[#C6A667] bg-[#00552B]/6 dark:bg-[#00552B]/30 text-[#003D25] dark:text-[#C6A667] font-semibold'
+                          : 'border-[#202020]/15 dark:border-white/15 text-[#202020]/80 dark:text-[#F1EFEA]/80 hover:border-[#00552B]/40'
+                      }`}
+                    >
+                      <span className="block">{lang === 'en' && v.labelEn ? v.labelEn : localizeVariantLabel(v.label, lang)}</span>
+                      <span className="flex items-center justify-between gap-2 font-mono text-[11px] opacity-80 tabular-nums mt-0.5">
+                        <span>{formatPrice(v.priceVnd, v.priceUsd)}</span>
+                        {v.sku && <span className="text-[10px] opacity-75">{v.sku}</span>}
+                      </span>
+                      {(v.shellNoteVi || v.shellNoteEn || typeof v.stock === 'number') && (
+                        <span className="flex items-center justify-between gap-2 text-[10px] mt-1 opacity-75">
+                          <span>{lang === 'en' ? (v.shellNoteEn || v.shellNoteVi || '') : (v.shellNoteVi || '')}</span>
+                          {typeof v.stock === 'number' && (
+                            <span className="font-mono tabular-nums">
+                              {v.stock > 0 ? t(`Còn ${v.stock}`, `${v.stock} left`) : t('Hết hàng', 'Sold out')}
                             </span>
                           )}
                         </span>
-                        <span className="flex items-center justify-between gap-2 font-mono text-[11px] opacity-85 tabular-nums mt-0.5">
-                          <span>{formatPrice(v.priceVnd, v.priceUsd)}</span>
-                          {v.sku && <span className="text-[10px] opacity-75">{v.sku}</span>}
-                        </span>
-                      </button>
-                    );
-                  })}
+                      )}
+                    </button>
+                  ))}
                 </div>
-                {!variantBuyable && (
-                  <p className="text-[11px] text-amber-800 dark:text-amber-300 bg-amber-50/70 dark:bg-amber-950/30 border border-amber-300/60 dark:border-amber-700/50 rounded-lg px-3 py-2">
-                    {lang === 'vi'
-                      ? `Quy cách "${activeVariantDisplayLabel}" hiện ${variantAvail.labelVi.toLowerCase()}. ${
-                          hasAnyBuyableSibling
-                            ? 'Bạn có thể chọn quy cách còn hàng ngay phía trên để đặt mua.'
-                            : 'Sản phẩm vẫn mở xem thông tin và sẽ mở bán ngay khi có tồn kho.'
-                        }`
-                      : `"${activeVariantDisplayLabel}" is currently ${variantAvail.labelEn.toLowerCase()}. ${
-                          hasAnyBuyableSibling
-                            ? 'You can select the available pack size above to order.'
-                            : 'Purchasing opens as soon as warehouse stock is updated.'
-                        }`}
-                  </p>
-                )}
               </div>
             )
+          )}
+
+          {/* Buy More Save More — 4-Tier Retail Volume Discount Selector */}
+          {isRetailVolumeEligible && retailPackPricing && (
+            <div className="rounded-xl bg-[#F8F5EF] dark:bg-[#0E1512] border border-[#00552B]/15 dark:border-[#C6A667]/25 p-3 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-bold text-[#003D25] dark:text-[#F3D79B]">
+                  {t('Mua nhiều giảm sâu (Tự động trừ giá)', 'Buy More Save More (Auto Discount)')}
+                </span>
+                {retailPackPricing.totalSavingsVnd > 0 ? (
+                  <span className="font-mono text-[11px] font-bold text-[#00552B] dark:text-[#C6A667] tabular-nums">
+                    {t('Đang tiết kiệm:', 'You save:')} {formatPrice(retailPackPricing.totalSavingsVnd)}
+                  </span>
+                ) : (
+                  <span className="text-[11px] text-[#202020]/60 dark:text-[#F1EFEA]/60">
+                    {t('Chọn mốc để áp giá sỉ lẻ ngay', 'Tap a tier to apply instantly')}
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                {RETAIL_PACK_DISCOUNT_TIERS.map((tier) => {
+                  const active = retailPackPricing.tier.minQty === tier.minQty;
+                  const tierUnitVnd = Math.round((baseUnitVnd * (100 - tier.discountPct)) / 100);
+                  return (
+                    <button
+                      key={tier.minQty}
+                      type="button"
+                      onClick={() => setQuantity(tier.minQty)}
+                      className={`px-2.5 py-2 rounded-lg border text-left transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-[#00552B] border-[#00552B] text-white'
+                          : 'bg-white dark:bg-[#16221C] border-[#202020]/12 dark:border-white/15 hover:border-[#00552B]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1 text-[11px] font-bold">
+                        <span>{lang === 'vi' ? tier.labelVi : tier.labelEn}</span>
+                        {tier.discountPct > 0 && (
+                          <span className={active ? 'text-[#F3D79B]' : 'text-[#00552B] dark:text-[#C6A667]'}>
+                            -{tier.discountPct}%
+                          </span>
+                        )}
+                      </div>
+                      <div className={`text-[11px] font-mono tabular-nums mt-0.5 ${active ? 'text-white/90' : 'text-[#202020]/70 dark:text-[#F1EFEA]/70'}`}>
+                        {formatPrice(tierUnitVnd)}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           )}
 
           {/* Purchase / B2B Actions */}
@@ -1173,34 +1218,25 @@ export const ProductDetailPage: React.FC = () => {
                 <div className="flex items-center border border-[#202020]/15 dark:border-white/15 rounded bg-white dark:bg-[#0E1512]">
                   <button
                     type="button"
-                    disabled={!variantBuyable}
                     onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-                    className="w-10 h-10 text-sm font-medium cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                    className="w-10 h-10 text-sm font-medium cursor-pointer"
                   >
                     −
                   </button>
                   <input
                     type="number"
                     min={1}
-                    max={typeof activeVariant.inventory === 'number' && activeVariant.inventory > 0 ? activeVariant.inventory : 100000}
-                    disabled={!variantBuyable}
+                    max={100000}
                     value={quantity}
                     onChange={(e) => setQuantity(Math.max(1, Math.floor(Number(e.target.value) || 1)))}
                     aria-label={t('Số lượng', 'Quantity')}
-                    className="w-16 h-10 text-center text-sm font-semibold bg-transparent focus:outline-none tabular-nums disabled:opacity-40"
+                    className="w-16 h-10 text-center text-sm font-semibold bg-transparent focus:outline-none tabular-nums"
                   />
                   {hasVolumeTiers && <span className="pr-2.5 text-xs font-mono opacity-60">kg</span>}
                   <button
                     type="button"
-                    disabled={!variantBuyable}
-                    onClick={() =>
-                      setQuantity((q) =>
-                        typeof activeVariant.inventory === 'number' && activeVariant.inventory > 0
-                          ? Math.min(activeVariant.inventory, q + 1)
-                          : q + 1
-                      )
-                    }
-                    className="w-10 h-10 text-sm font-medium cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                    onClick={() => setQuantity((q) => q + 1)}
+                    className="w-10 h-10 text-sm font-medium cursor-pointer"
                   >
                     +
                   </button>
@@ -1208,36 +1244,22 @@ export const ProductDetailPage: React.FC = () => {
 
                 <button
                   type="button"
-                  disabled={!variantBuyable}
                   onClick={() => handleAdd(false)}
-                  className={`flex-1 py-3 text-sm font-semibold rounded transition-colors ${
-                    variantBuyable
-                      ? 'bg-[#00552B] text-white hover:bg-[#003D25] cursor-pointer'
-                      : 'bg-[#202020]/12 dark:bg-white/10 text-[#202020]/50 dark:text-[#F1EFEA]/50 cursor-not-allowed'
-                  }`}
+                  className="flex-1 py-3 bg-[#00552B] text-white text-sm font-semibold rounded hover:bg-[#003D25] transition-colors cursor-pointer"
                 >
-                  {!variantBuyable
-                    ? lang === 'vi'
-                      ? variantAvail.labelVi
-                      : variantAvail.labelEn
-                    : hasVolumeTiers
-                      ? t(`Thêm ${quantity} kg vào giỏ`, `Add ${quantity} kg to Cart`)
-                      : t('Thêm vào giỏ hàng', 'Add to Cart')}
+                  {hasVolumeTiers
+                    ? t(`Thêm ${quantity} kg vào giỏ`, `Add ${quantity} kg to Cart`)
+                    : t('Thêm vào giỏ hàng', 'Add to Cart')}
                 </button>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <button
                   type="button"
-                  disabled={!variantBuyable}
                   onClick={() => handleAdd(true)}
-                  className={`py-2.5 text-xs font-semibold rounded ${
-                    variantBuyable
-                      ? 'bg-[#202020] dark:bg-[#C6A667] text-white dark:text-[#111111] hover:bg-black dark:hover:bg-[#d4b67a] cursor-pointer'
-                      : 'bg-[#202020]/10 dark:bg-white/10 text-[#202020]/45 dark:text-[#F1EFEA]/45 cursor-not-allowed'
-                  }`}
+                  className="py-2.5 bg-[#202020] dark:bg-[#C6A667] text-white dark:text-[#111111] text-xs font-semibold rounded hover:bg-black dark:hover:bg-[#d4b67a] cursor-pointer"
                 >
-                  {variantBuyable ? t('Mua ngay', 'Buy Now') : t('Chưa mở bán', 'Unavailable')}
+                  {t('Mua ngay', 'Buy Now')}
                 </button>
                 <button
                   type="button"
@@ -1251,8 +1273,79 @@ export const ProductDetailPage: React.FC = () => {
                 </button>
               </div>
 
+              {/* Back-in-Stock / Fresh Batch Alert Box */}
+              {(effectiveVariantStock <= 0 || restockOpen) ? (
+                <form
+                  onSubmit={handleRestockSubmit}
+                  className="rounded-xl border border-[#C6A667]/45 bg-[#F8F5EF] dark:bg-[#0E1512] p-3.5 space-y-2.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-bold text-[#003D25] dark:text-[#F3D79B] inline-flex items-center gap-1.5">
+                      <Bell className="w-3.5 h-3.5 text-[#00552B] dark:text-[#C6A667]" />
+                      <span>
+                        {effectiveVariantStock <= 0
+                          ? t('Tạm hết hàng — Đăng ký báo ngay khi về kho', 'Out of stock — Get notified on restock')
+                          : t('Nhận thông báo khi có mẻ rang / lô hàng mới nhất', 'Get notified for the next fresh roast / restock')}
+                      </span>
+                    </p>
+                    {effectiveVariantStock > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setRestockOpen(false)}
+                        className="text-[11px] text-[#202020]/55 dark:text-white/55 hover:underline cursor-pointer"
+                      >
+                        {t('Thu gọn', 'Hide')}
+                      </button>
+                    )}
+                  </div>
+                  {restockSaved ? (
+                    <p className="text-xs font-medium text-[#00552B] dark:text-[#C6A667]">
+                      {t('✓ Đã ghi nhận yêu cầu báo hàng cho SKU ', '✓ Alert registered for SKU ')}
+                      <span className="font-mono font-bold">{effectiveSku}</span>.
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <input
+                        type="text"
+                        value={restockName}
+                        onChange={(e) => setRestockName(e.target.value)}
+                        placeholder={user?.fullName || t('Tên của bạn', 'Your name')}
+                        className="px-2.5 py-2 rounded-lg bg-white dark:bg-[#16221C] border border-[#202020]/15 dark:border-white/15 text-xs focus:outline-none focus:border-[#00552B]"
+                      />
+                      <input
+                        type="tel"
+                        value={restockPhone}
+                        onChange={(e) => setRestockPhone(e.target.value)}
+                        placeholder={user?.phone || t('SĐT Zalo / SMS *', 'Phone / Zalo *')}
+                        className="px-2.5 py-2 rounded-lg bg-white dark:bg-[#16221C] border border-[#202020]/15 dark:border-white/15 text-xs focus:outline-none focus:border-[#00552B]"
+                      />
+                      <button
+                        type="submit"
+                        disabled={restockSubmitting}
+                        className="px-3 py-2 rounded-lg bg-[#00552B] hover:bg-[#003D25] disabled:opacity-60 text-white text-xs font-semibold cursor-pointer"
+                      >
+                        {restockSubmitting ? t('Đang lưu...', 'Saving...') : t('Báo tôi khi có hàng', 'Notify Me')}
+                      </button>
+                    </div>
+                  )}
+                </form>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setRestockOpen(true)}
+                  className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-[#00552B] dark:text-[#C6A667] hover:underline cursor-pointer"
+                >
+                  <Bell className="w-3.5 h-3.5" />
+                  <span>
+                    {effectiveVariantStock <= 15
+                      ? t(`Chỉ còn ${effectiveVariantStock} sản phẩm · Đăng ký nhắc mẻ mới / đặt giữ kho`, `Only ${effectiveVariantStock} left · Request fresh batch / restock alert`)
+                      : t('Đăng ký nhận thông báo mẻ rang mới / nhập hàng số lượng lớn', 'Subscribe for fresh batch / bulk restock alerts')}
+                  </span>
+                </button>
+              )}
+
               {/* 1-Tap Wax-Seal Digital Coffee Invite */}
-              {!isGreen && !isNutsSnacks && (
+              {!isGreen && (
                 <button
                   type="button"
                   disabled={sendingWaxGift}
@@ -1303,7 +1396,7 @@ export const ProductDetailPage: React.FC = () => {
               )}
 
               {/* Subscription & Live Roast Batch Traceability Cards */}
-              {!isGreen && !isGiftVoucher && !isNutsSnacks && (
+              {!isGreen && !isGiftVoucher && (
                 <div className="space-y-2.5">
                   <Link
                     to={localePath(`/subscriptions?product=${product.slug}`)}
@@ -1430,151 +1523,98 @@ export const ProductDetailPage: React.FC = () => {
 
           {/* Technical / Spec Details */}
           <div className="pt-4 border-t border-[#202020]/10 dark:border-white/10 space-y-2.5 text-xs">
-            {isNutsSnacks ? (
+            {product.barcode && (
+              <div className="flex justify-between gap-4">
+                <span className="text-[#202020]/60 dark:text-[#F1EFEA]/60">{t('Mã vạch (Barcode EAN-13)', 'Barcode (EAN-13)')}</span>
+                <span className="font-mono font-semibold text-right text-[#00552B] dark:text-[#C6A667]">{product.barcode}</span>
+              </div>
+            )}
+            <div className="flex justify-between gap-4">
+              <span className="text-[#202020]/60 dark:text-[#F1EFEA]/60">
+                {isMerchandise
+                  ? t('Chất liệu & Hoàn thiện', 'Material & Finish')
+                  : isGiftVoucher
+                    ? t('Phạm vi áp dụng', 'Redemption Scope')
+                    : t('Thông tin phối trộn', 'Blend Information')}
+              </span>
+              <span className="font-medium text-right">{lang === 'vi' ? product.blend_summary_vi : product.blend_summary_en}</span>
+            </div>
+            <div className="flex justify-between gap-4">
+              <span className="text-[#202020]/60 dark:text-[#F1EFEA]/60">
+                {isMerchandise
+                  ? t('Thông số & Quy cách', 'Specs & Sizing')
+                  : isGiftVoucher
+                    ? t('Hình thức phát hành', 'Delivery Format')
+                    : t('Hồ sơ rang / Chế biến', 'Roast / Process')}
+              </span>
+              <span className="font-medium text-right">{lang === 'vi' ? product.roast_profile_vi : product.roast_profile_en}</span>
+            </div>
+            <div className="flex justify-between gap-4">
+              <span className="text-[#202020]/60 dark:text-[#F1EFEA]/60">
+                {isMerchandise
+                  ? t('Điểm nổi bật & Ứng dụng', 'Highlights & Use')
+                  : isGiftVoucher
+                    ? t('Ưu điểm quà tặng', 'Gifting Highlights')
+                    : t('Ghi chú thử nếm', 'Tasting Notes')}
+              </span>
+              <span className="font-medium text-right">{lang === 'vi' ? product.tasting_notes_vi : product.tasting_notes_en}</span>
+            </div>
+            {isMerchandise ? (
+              <div className="flex justify-between gap-4 items-center">
+                <span className="text-[#202020]/60 dark:text-[#F1EFEA]/60">
+                  {t('Thương hiệu & Bảo hành', 'Brand & Warranty')}
+                </span>
+                <span className="font-medium text-right text-[#00552B] dark:text-[#C6A667]">
+                  {t('ROAR COFFEE® Chính Hãng · Đổi mới 7 ngày lỗi NSX', 'Official ROAR COFFEE® · 7-Day Replacement')}
+                </span>
+              </div>
+            ) : !isGiftVoucher ? (
+              <div className="flex justify-between gap-4 items-center">
+                <span className="text-[#202020]/60 dark:text-[#F1EFEA]/60">{t('Phương pháp pha gợi ý', 'Recommended Brewing')}</span>
+                <span className="font-medium text-right flex flex-wrap items-center justify-end gap-2">
+                  <span>{product.brewing_methods.map((m) => localizeBrewingMethod(m, lang)).join(' · ')}</span>
+                  {!isGreen && product.category !== 'pepper' && (
+                    <Link
+                      to={localePath('/brewing-handbook')}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#00552B] dark:text-[#C6A667] hover:underline"
+                    >
+                      <Clock className="w-3 h-3" />
+                      <span>{t('Mở đồng hồ pha', 'Brew Timer →')}</span>
+                    </Link>
+                  )}
+                </span>
+              </div>
+            ) : null}
+            {(isGreen || hasVolumeTiers) && (
               <>
-                <div className="flex justify-between gap-4">
-                  <span className="text-[#202020]/60 dark:text-[#F1EFEA]/60">{t('Mã biến thể (SKU)', 'Variant SKU')}</span>
-                  <span className="font-mono font-semibold text-right text-[#00552B] dark:text-[#C6A667]">{effectiveSku}</span>
-                </div>
-                {nutsGroupMeta && (
+                {product.screen_size && (
                   <div className="flex justify-between gap-4">
-                    <span className="text-[#202020]/60 dark:text-[#F1EFEA]/60">{t('Nhóm sản phẩm', 'Product Group')}</span>
-                    <span className="font-medium text-right">{lang === 'vi' ? nutsGroupMeta.labelVi : nutsGroupMeta.labelEn}</span>
+                    <span className="text-[#202020]/60 dark:text-[#F1EFEA]/60">{t('Kích thước sàng / Phẩm cấp', 'Screen Size / Grade')}</span>
+                    <span className="font-medium text-right">{product.screen_size}{product.sub_category ? ` · ${product.sub_category}` : ''}</span>
                   </div>
                 )}
-                {product.grading_spec && (
+                {product.origin_region && (
                   <div className="flex justify-between gap-4">
-                    <span className="text-[#202020]/60 dark:text-[#F1EFEA]/60">{t('Phân hạng kích cỡ', 'Size Grade')}</span>
-                    <span className="font-semibold text-right">{product.grading_spec}</span>
+                    <span className="text-[#202020]/60 dark:text-[#F1EFEA]/60">{t('Vùng trồng', 'Origin Region')}</span>
+                    <span className="font-medium text-right">{product.origin_region}</span>
                   </div>
                 )}
-                <div className="flex justify-between gap-4">
-                  <span className="text-[#202020]/60 dark:text-[#F1EFEA]/60">{t('Quy cách đóng gói', 'Packaging')}</span>
-                  <span className="font-medium text-right">
-                    {lang === 'vi'
-                      ? activeVariant.packagingLabelVi || activeVariant.label
-                      : activeVariant.packagingLabelEn || activeVariant.labelEn || activeVariant.label}
-                  </span>
-                </div>
-                {activeVariant.weightGrams && (
-                  <div className="flex justify-between gap-4">
-                    <span className="text-[#202020]/60 dark:text-[#F1EFEA]/60">{t('Khối lượng tịnh', 'Net Weight')}</span>
-                    <span className="font-medium text-right tabular-nums">
-                      {activeVariant.packCount && activeVariant.unitWeightGrams
-                        ? `${activeVariant.weightGrams} g (${activeVariant.packCount} ${t('gói', 'packs')} × ${activeVariant.unitWeightGrams} g)`
-                        : `${activeVariant.weightGrams} g`}
-                    </span>
-                  </div>
-                )}
-                {(activeVariant.grossWeightNoteVi || activeVariant.grossWeightNoteEn) && (
-                  <div className="flex justify-between gap-4">
-                    <span className="text-[#202020]/60 dark:text-[#F1EFEA]/60">{t('Đặc điểm vỏ', 'Shell Note')}</span>
-                    <span className="font-semibold text-right text-amber-800 dark:text-amber-300">
-                      {lang === 'vi' ? activeVariant.grossWeightNoteVi : activeVariant.grossWeightNoteEn}
-                    </span>
-                  </div>
-                )}
-                <div className="flex justify-between gap-4">
-                  <span className="text-[#202020]/60 dark:text-[#F1EFEA]/60">{t('Tình trạng kho', 'Stock Status')}</span>
-                  <span className="font-medium text-right">{lang === 'vi' ? variantAvail.labelVi : variantAvail.labelEn}</span>
-                </div>
-              </>
-            ) : (
-              <>
-                {product.barcode && (
-                  <div className="flex justify-between gap-4">
-                    <span className="text-[#202020]/60 dark:text-[#F1EFEA]/60">{t('Mã vạch (Barcode EAN-13)', 'Barcode (EAN-13)')}</span>
-                    <span className="font-mono font-semibold text-right text-[#00552B] dark:text-[#C6A667]">{product.barcode}</span>
-                  </div>
-                )}
-                <div className="flex justify-between gap-4">
-                  <span className="text-[#202020]/60 dark:text-[#F1EFEA]/60">
-                    {isMerchandise
-                      ? t('Chất liệu & Hoàn thiện', 'Material & Finish')
-                      : isGiftVoucher
-                        ? t('Phạm vi áp dụng', 'Redemption Scope')
-                        : t('Thông tin phối trộn', 'Blend Information')}
-                  </span>
-                  <span className="font-medium text-right">{lang === 'vi' ? product.blend_summary_vi : product.blend_summary_en}</span>
-                </div>
-                <div className="flex justify-between gap-4">
-                  <span className="text-[#202020]/60 dark:text-[#F1EFEA]/60">
-                    {isMerchandise
-                      ? t('Thông số & Quy cách', 'Specs & Sizing')
-                      : isGiftVoucher
-                        ? t('Hình thức phát hành', 'Delivery Format')
-                        : t('Hồ sơ rang / Chế biến', 'Roast / Process')}
-                  </span>
-                  <span className="font-medium text-right">{lang === 'vi' ? product.roast_profile_vi : product.roast_profile_en}</span>
-                </div>
-                <div className="flex justify-between gap-4">
-                  <span className="text-[#202020]/60 dark:text-[#F1EFEA]/60">
-                    {isMerchandise
-                      ? t('Điểm nổi bật & Ứng dụng', 'Highlights & Use')
-                      : isGiftVoucher
-                        ? t('Ưu điểm quà tặng', 'Gifting Highlights')
-                        : t('Ghi chú thử nếm', 'Tasting Notes')}
-                  </span>
-                  <span className="font-medium text-right">{lang === 'vi' ? product.tasting_notes_vi : product.tasting_notes_en}</span>
-                </div>
-                {isMerchandise ? (
-                  <div className="flex justify-between gap-4 items-center">
-                    <span className="text-[#202020]/60 dark:text-[#F1EFEA]/60">
-                      {t('Thương hiệu & Bảo hành', 'Brand & Warranty')}
-                    </span>
-                    <span className="font-medium text-right text-[#00552B] dark:text-[#C6A667]">
-                      {t('ROAR COFFEE® Chính Hãng · Đổi mới 7 ngày lỗi NSX', 'Official ROAR COFFEE® · 7-Day Replacement')}
-                    </span>
-                  </div>
-                ) : !isGiftVoucher ? (
-                  <div className="flex justify-between gap-4 items-center">
-                    <span className="text-[#202020]/60 dark:text-[#F1EFEA]/60">{t('Phương pháp pha gợi ý', 'Recommended Brewing')}</span>
-                    <span className="font-medium text-right flex flex-wrap items-center justify-end gap-2">
-                      <span>{product.brewing_methods.map((m) => localizeBrewingMethod(m, lang)).join(' · ')}</span>
-                      {!isGreen && product.category !== 'pepper' && (
-                        <Link
-                          to={localePath('/brewing-handbook')}
-                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#00552B] dark:text-[#C6A667] hover:underline"
-                        >
-                          <Clock className="w-3 h-3" />
-                          <span>{t('Mở đồng hồ pha', 'Brew Timer →')}</span>
-                        </Link>
-                      )}
-                    </span>
-                  </div>
-                ) : null}
-                {(isGreen || hasVolumeTiers) && (
+                {isGreen && (
                   <>
-                    {product.screen_size && (
-                      <div className="flex justify-between gap-4">
-                        <span className="text-[#202020]/60 dark:text-[#F1EFEA]/60">{t('Kích thước sàng / Phẩm cấp', 'Screen Size / Grade')}</span>
-                        <span className="font-medium text-right">{product.screen_size}{product.sub_category ? ` · ${product.sub_category}` : ''}</span>
-                      </div>
-                    )}
-                    {product.origin_region && (
-                      <div className="flex justify-between gap-4">
-                        <span className="text-[#202020]/60 dark:text-[#F1EFEA]/60">{t('Vùng trồng', 'Origin Region')}</span>
-                        <span className="font-medium text-right">{product.origin_region}</span>
-                      </div>
-                    )}
-                    {isGreen && (
-                      <>
-                        <div className="flex justify-between gap-4">
-                          <span className="text-[#202020]/60 dark:text-[#F1EFEA]/60">{t('Niên vụ', 'Harvest Year')}</span>
-                          <span className="font-medium text-right">{product.harvest_year}</span>
-                        </div>
-                        <div className="flex justify-between gap-4">
-                          <span className="text-[#202020]/60 dark:text-[#F1EFEA]/60">{t('Độ ẩm / Tỷ trọng / Lỗi', 'Moisture / Density / Defects')}</span>
-                          <span className="font-medium text-right">{product.moisture_content} · {product.density}</span>
-                        </div>
-                      </>
-                    )}
                     <div className="flex justify-between gap-4">
-                      <span className="text-[#202020]/60 dark:text-[#F1EFEA]/60">{t('Số lượng đặt tối thiểu (MOQ)', 'Minimum Order Quantity')}</span>
-                      <span className="font-medium text-right">{product.moq}</span>
+                      <span className="text-[#202020]/60 dark:text-[#F1EFEA]/60">{t('Niên vụ', 'Harvest Year')}</span>
+                      <span className="font-medium text-right">{product.harvest_year}</span>
+                    </div>
+                    <div className="flex justify-between gap-4">
+                      <span className="text-[#202020]/60 dark:text-[#F1EFEA]/60">{t('Độ ẩm / Tỷ trọng / Lỗi', 'Moisture / Density / Defects')}</span>
+                      <span className="font-medium text-right">{product.moisture_content} · {product.density}</span>
                     </div>
                   </>
                 )}
+                <div className="flex justify-between gap-4">
+                  <span className="text-[#202020]/60 dark:text-[#F1EFEA]/60">{t('Số lượng đặt tối thiểu (MOQ)', 'Minimum Order Quantity')}</span>
+                  <span className="font-medium text-right">{product.moq}</span>
+                </div>
               </>
             )}
           </div>
@@ -1584,7 +1624,6 @@ export const ProductDetailPage: React.FC = () => {
       })()}
 
       {!isGiftOrMerch &&
-        !isNutsSnacks &&
         (product.category === 'roasted_beans' ||
           product.category === 'roasted' ||
           String(product.category) === 'signature_reserve' ||
@@ -1594,7 +1633,7 @@ export const ProductDetailPage: React.FC = () => {
         )}
 
       {/* Dedicated Brewing Guideline & Tasting Notes for Roasted Coffee Lines */}
-      {!isNutsSnacks && <RoastedGuidelineTastingCard product={product} />}
+      <RoastedGuidelineTastingCard product={product} />
 
       {/* Rich Brand-Grade Product Dossier (Story, Sensory Profile, Ingredients, Nutrition, Brewing & Specs) */}
       <ProductRichDetailSection product={product} />
@@ -1977,6 +2016,15 @@ export const ProductDetailPage: React.FC = () => {
         )}
       </section>
 
+      {/* Ask a Roaster & Product Q&A */}
+      <section className="pt-8 border-t border-[#202020]/10 dark:border-white/10">
+        <RoarQaHub
+          productSlug={product.slug}
+          productName={lang === 'vi' ? product.name_vi : product.name_en}
+          compact
+        />
+      </section>
+
       {/* Product & Coffee Knowledge FAQ Accordion */}
       {(() => {
         const isGreenItem = product.category === 'green_bean';
@@ -2043,23 +2091,6 @@ export const ProductDetailPage: React.FC = () => {
                     a: t(
                       'Đóng nắp kín ngay sau khi sử dụng, đặt ở nơi khô ráo, thoáng mát, tránh hơi ẩm trực tiếp từ bếp đun. Hạn sử dụng 24 tháng.',
                       'Keep the lid tightly sealed in a cool, dry pantry away from cooking steam. Best aroma within 24 months.'
-                    ),
-                  },
-                ]
-            : product.category === 'nuts_snacks_cacao'
-              ? [
-                  {
-                    q: t('Tôi có thể mua nhiều quy cách của cùng một sản phẩm trong một đơn hàng không?', 'Can I purchase multiple pack sizes of the same product in one order?'),
-                    a: t(
-                      'Có. Mỗi quy cách có mã SKU, khối lượng và tồn kho độc lập. Khi thêm hai quy cách khác nhau vào giỏ hàng, hệ thống tách thành hai dòng riêng biệt để bạn dễ kiểm tra số lượng và tổng tiền.',
-                      'Yes. Each pack size has its own SKU, weight, and stock count. Adding two variants of the same product creates two separate lines in your cart.'
-                    ),
-                  },
-                  {
-                    q: t('Khối lượng sản phẩm còn vỏ và tách vỏ được hiển thị như thế nào?', 'How are in-shell vs. kernel weights displayed?'),
-                    a: t(
-                      'Các sản phẩm bán nguyên vỏ (như mắc ca nứt vỏ, hạnh nhân rang bơ còn vỏ, óc chó nguyên vỏ, hạt dẻ cười còn vỏ) đều được ghi rõ "Khối lượng gồm vỏ". Riêng điều rang muối vỏ lụa ghi rõ "Còn vỏ lụa" trên trang sản phẩm.',
-                      'Products sold in-shell clearly display "Weight includes shell", while salted skin-on cashews note "Skin-on" directly on the product page.'
                     ),
                   },
                 ]
@@ -2175,124 +2206,83 @@ export const ProductDetailPage: React.FC = () => {
         </section>
       )}
 
-      {/* Cross-sell "Mua kèm" on Coffee Product Pages */}
-      {crossSell.length > 0 && !isNutsSnacks && (
-        <section className="bg-white dark:bg-[#16221C] rounded-xl border border-[#202020]/10 dark:border-white/10 p-4 sm:p-5 space-y-4">
-          <ScrollReveal variant="header" className="flex flex-wrap items-end justify-between gap-2">
+      {/* Cross-sell Pairing: 3 Flagship Nuts & Snacks SKUs on Coffee Product Pages */}
+      {nutsPairingProducts.length > 0 && (
+        <section className="rounded-2xl border border-[#00552B]/15 dark:border-[#C6A667]/25 bg-white dark:bg-[#16221C] p-4 sm:p-5 space-y-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <p className="text-[11px] uppercase tracking-[0.2em] text-[#00552B] dark:text-[#C6A667] font-semibold">
-                {t('MUA KÈM CÙNG CÀ PHÊ', 'PAIR WITH YOUR COFFEE')}
+              <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#00552B] dark:text-[#C6A667]">
+                {t('Gợi ý mua kèm · Hạt, Đồ ăn nhẹ & Cacao', 'Coffee Pairing Add-ons · Nuts & Snacks')}
               </p>
-              <h2 className="text-lg sm:text-xl font-bold text-[#202020] dark:text-[#F1EFEA] mt-0.5">
-                {t('Gợi ý Hạt & Đồ ăn nhẹ dùng kèm', 'Suggested Nuts & Snacks Pairing')}
+              <h2 className="text-base sm:text-lg font-bold text-[#202020] dark:text-[#F1EFEA]">
+                {t('Nhâm nhi chuẩn vị cùng tách Cà phê ROAR', 'Perfect Crunchy Pairings for Your ROAR Brew')}
               </h2>
             </div>
             <Link
               to={localePath('/coffee/hat-do-an-nhe-cacao')}
               className="text-xs font-semibold text-[#00552B] dark:text-[#C6A667] hover:underline whitespace-nowrap"
             >
-              {t('Xem tất cả 22 sản phẩm Hạt & Cacao →', 'Browse all 22 Nuts & Cacao items →')}
+              {t('Xem tất cả 22 món →', 'Explore all 22 items →')}
             </Link>
-          </ScrollReveal>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-            {crossSell.map((cs) => {
-              const csDefaultIdx = getDefaultVariantIndex(cs.variants, cs.status);
-              const csIdx = crossSellVariantMap[cs.id] ?? csDefaultIdx;
-              const csVariant = cs.variants[csIdx] || cs.variants[0];
-              const csBuyable = csVariant ? isVariantBuyable(csVariant, cs.status) : cs.status === 'active' && cs.inventory > 0;
-              const csAvail = csVariant ? getVariantAvailabilityMeta(csVariant, cs.status) : null;
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {nutsPairingProducts.map((np) => {
+              const firstVar = np.variants?.[0];
+              const priceVnd = firstVar ? firstVar.priceVnd : np.price_vnd;
+              const priceUsd = firstVar ? firstVar.priceUsd : np.price_usd;
+              const varLabel = firstVar ? (lang === 'en' && firstVar.labelEn ? firstVar.labelEn : firstVar.label) : '';
               return (
                 <div
-                  key={cs.id}
-                  className="rounded-xl border border-[#202020]/10 dark:border-white/10 bg-[#FAF7F0]/60 dark:bg-[#0E1512] p-3 flex flex-col justify-between gap-3"
+                  key={np.id}
+                  className="flex items-center gap-3 p-3 rounded-xl border border-[#202020]/10 dark:border-white/10 bg-[#F8F5EF]/60 dark:bg-[#0E1512]/70"
                 >
-                  <div className="flex gap-3">
+                  <Link
+                    to={localePath(`/product/${np.slug}`)}
+                    className="w-16 h-16 rounded-lg overflow-hidden shrink-0 bg-[#F8F5EF] dark:bg-[#16221C]"
+                  >
+                    <MediaImage
+                      imageKey={np.image_key}
+                      alt={lang === 'vi' ? np.name_vi : np.name_en}
+                      className="w-full h-full object-cover"
+                    />
+                  </Link>
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <span className="text-[10px] font-mono text-[#00552B] dark:text-[#C6A667] block truncate">
+                      {firstVar?.sku || np.sku} · {varLabel}
+                    </span>
                     <Link
-                      to={localePath(`/product/${cs.slug}`)}
-                      className="w-20 h-24 rounded-lg overflow-hidden bg-white dark:bg-[#16221C] border border-[#202020]/10 dark:border-white/10 shrink-0"
+                      to={localePath(`/product/${np.slug}`)}
+                      className="text-xs sm:text-sm font-bold text-[#202020] dark:text-[#F1EFEA] hover:text-[#00552B] dark:hover:text-[#C6A667] line-clamp-1"
                     >
-                      <MediaImage
-                        imageKey={csVariant?.imageKey || cs.image_key}
-                        alt={lang === 'vi' ? cs.name_vi : cs.name_en}
-                        className="w-full h-full object-cover"
-                      />
+                      {lang === 'vi' ? np.name_vi : np.name_en}
                     </Link>
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <span className="text-[10px] font-mono text-[#00552B] dark:text-[#C6A667] block truncate">
-                        {csVariant?.sku || cs.sku}
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <span className="text-xs font-bold text-[#00552B] dark:text-[#C6A667] tabular-nums">
+                        {formatPrice(priceVnd, priceUsd)}
                       </span>
-                      <Link
-                        to={localePath(`/product/${cs.slug}`)}
-                        className="text-sm font-bold text-[#202020] dark:text-[#F1EFEA] hover:text-[#00552B] dark:hover:text-[#C6A667] line-clamp-2 leading-snug block"
+                      <button
+                        type="button"
+                        onClick={() => {
+                          addToCart({
+                            productId: np.id,
+                            slug: np.slug,
+                            sku: firstVar?.sku || np.sku,
+                            nameVi: np.name_vi,
+                            nameEn: np.name_en,
+                            variantLabel: firstVar ? firstVar.label : 'Standard',
+                            unitPriceVnd: priceVnd,
+                            unitPriceUsd: priceUsd,
+                            quantity: 1,
+                            imageKey: np.image_key,
+                          });
+                          showToast(t(`Đã thêm ${np.name_vi} vào giỏ`, `Added ${np.name_en} to cart`));
+                        }}
+                        className="px-2.5 py-1 rounded-md bg-[#00552B] hover:bg-[#003D25] text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap"
                       >
-                        {lang === 'vi' ? cs.name_vi : cs.name_en}
-                      </Link>
-                      <p className="text-sm font-bold text-[#00552B] dark:text-[#C6A667] font-mono tabular-nums">
-                        {formatPrice(csVariant?.priceVnd ?? cs.price_vnd, csVariant?.priceUsd ?? cs.price_usd)}
-                      </p>
+                        {t('+ Thêm kèm', '+ Add')}
+                      </button>
                     </div>
                   </div>
-
-                  {cs.variants.length > 0 && (
-                    <div className="grid grid-cols-2 gap-1.5">
-                      {cs.variants.map((v, vIdx) => (
-                        <button
-                          key={v.id || v.sku || v.label}
-                          type="button"
-                          onClick={() => setCrossSellVariantMap((prev) => ({ ...prev, [cs.id]: vIdx }))}
-                          className={`px-2 py-1 rounded border text-[11px] font-medium truncate cursor-pointer transition-colors ${
-                            vIdx === csIdx
-                              ? 'border-[#00552B] dark:border-[#C6A667] bg-[#00552B]/10 dark:bg-[#C6A667]/20 text-[#003D25] dark:text-[#C6A667] font-semibold'
-                              : 'border-[#202020]/15 dark:border-white/15 text-[#202020]/75 dark:text-[#F1EFEA]/75 hover:border-[#00552B]/40'
-                          }`}
-                        >
-                          {lang === 'en' && v.labelEn ? v.labelEn : localizeVariantLabel(v.label, lang)}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-
-                  <button
-                    type="button"
-                    disabled={!csBuyable}
-                    onClick={() => {
-                      if (!csBuyable || !csVariant) return;
-                      addToCart({
-                        productId: cs.id,
-                        slug: cs.slug,
-                        sku: csVariant.sku || cs.sku,
-                        variantId: csVariant.id,
-                        nameVi: cs.name_vi,
-                        nameEn: cs.name_en,
-                        variantLabel: csVariant.label,
-                        unitPriceVnd: csVariant.priceVnd,
-                        unitPriceUsd: csVariant.priceUsd,
-                        quantity: 1,
-                        imageKey: csVariant.imageKey || cs.image_key,
-                        unit: 'unit',
-                      });
-                      showToast(
-                        t(
-                          `Đã thêm ${cs.name_vi} (${csVariant.label}) vào giỏ hàng`,
-                          `Added ${cs.name_en} (${csVariant.labelEn || csVariant.label}) to cart`
-                        )
-                      );
-                    }}
-                    className={`w-full py-2 rounded-lg text-xs font-semibold transition-colors ${
-                      csBuyable
-                        ? 'bg-[#00552B] hover:bg-[#003D25] text-white cursor-pointer'
-                        : 'bg-[#202020]/12 dark:bg-white/10 text-[#202020]/50 dark:text-[#F1EFEA]/50 cursor-not-allowed'
-                    }`}
-                  >
-                    {csBuyable
-                      ? t('+ Thêm vào giỏ mua kèm', '+ Add Pairing to Cart')
-                      : csAvail
-                        ? lang === 'vi'
-                          ? csAvail.labelVi
-                          : csAvail.labelEn
-                        : t('Tạm hết hàng', 'Out of stock')}
-                  </button>
                 </div>
               );
             })}
@@ -2307,29 +2297,25 @@ export const ProductDetailPage: React.FC = () => {
             <h2 className="text-lg sm:text-xl font-bold text-[#202020] dark:text-[#F1EFEA]">{t('Sản phẩm liên quan', 'Related Products')}</h2>
           </ScrollReveal>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {related.map((r, idx) => {
-              const rPrice = getProductSellablePriceSummary(r);
-              return (
-                <ScrollReveal key={r.id} variant="card" staggerIndex={idx} columns={4} className="h-full">
-                  <Link
-                    to={localePath(`/product/${r.slug}`)}
-                    className="block h-full bg-white dark:bg-[#16221C] rounded-xl border border-[#202020]/10 dark:border-white/10 overflow-hidden hover:-translate-y-0.5 transition-transform"
-                  >
-                    <div className="aspect-[4/5] bg-[#F8F5EF] dark:bg-[#0E1512]">
-                      <MediaImage imageKey={r.image_key} alt={lang === 'vi' ? r.name_vi : r.name_en} brandMark="bottom-left" className="w-full h-full object-cover" />
-                    </div>
-                    <div className="p-4 space-y-1">
-                      <span className="text-[11px] font-mono text-[#00552B] dark:text-[#C6A667]">{r.sku}</span>
-                      <h3 className="text-sm font-bold text-[#202020] dark:text-[#F1EFEA] line-clamp-1">{lang === 'vi' ? r.name_vi : r.name_en}</h3>
-                      <span className="text-xs font-semibold text-[#202020] dark:text-[#F1EFEA] tabular-nums block">
-                        {rPrice.hasDifferentPrices ? `${t('Từ', 'From')} ` : ''}
-                        {formatPrice(rPrice.minVnd, rPrice.minUsd)}
-                      </span>
-                    </div>
-                  </Link>
-                </ScrollReveal>
-              );
-            })}
+            {related.map((r, idx) => (
+              <ScrollReveal key={r.id} variant="card" staggerIndex={idx} columns={4} className="h-full">
+                <Link
+                  to={localePath(`/product/${r.slug}`)}
+                  className="block h-full bg-white dark:bg-[#16221C] rounded-xl border border-[#202020]/10 dark:border-white/10 overflow-hidden hover:-translate-y-0.5 transition-transform"
+                >
+                  <div className="aspect-[4/5] bg-[#F8F5EF] dark:bg-[#0E1512]">
+                    <MediaImage imageKey={r.image_key} alt={lang === 'vi' ? r.name_vi : r.name_en} brandMark="bottom-left" className="w-full h-full object-cover" />
+                  </div>
+                  <div className="p-4 space-y-1">
+                    <span className="text-[11px] font-mono text-[#00552B] dark:text-[#C6A667]">{r.sku}</span>
+                    <h3 className="text-sm font-bold text-[#202020] dark:text-[#F1EFEA] line-clamp-1">{lang === 'vi' ? r.name_vi : r.name_en}</h3>
+                    <span className="text-xs font-semibold text-[#202020] dark:text-[#F1EFEA] tabular-nums block">
+                      {formatPrice(r.price_vnd, r.price_usd)}
+                    </span>
+                  </div>
+                </Link>
+              </ScrollReveal>
+            ))}
           </div>
         </section>
       )}
@@ -2364,7 +2350,7 @@ export const ProductDetailPage: React.FC = () => {
             <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
               <div className="hidden sm:block w-11 h-11 rounded-lg overflow-hidden border border-[#202020]/10 dark:border-white/10 bg-[#F8F5EF] dark:bg-[#0E1512] shrink-0">
                 <MediaImage
-                  imageKey={effectiveImageKey}
+                  imageKey={product.image_key}
                   alt={lang === 'vi' ? product.name_vi : product.name_en}
                   className="w-full h-full object-cover"
                 />
@@ -2381,7 +2367,7 @@ export const ProductDetailPage: React.FC = () => {
                   </span>
                   {!isGreen && (
                     <span className="text-[11px] text-[#202020]/65 dark:text-[#F1EFEA]/65 truncate">
-                      · {hasVolumeTiers ? `${quantity} kg` : activeVariantDisplayLabel}
+                      · {hasVolumeTiers ? `${quantity} kg` : localizeVariantLabel(activeVariant.label, lang)}
                     </span>
                   )}
                 </div>
@@ -2390,7 +2376,7 @@ export const ProductDetailPage: React.FC = () => {
 
             {/* Right Controls: Stepper (Desktop) + Conversion CTAs */}
             <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
-              {!isGreen && !isGiftVoucher && variantBuyable && (
+              {!isGreen && !isGiftVoucher && (
                 <div className="hidden md:flex items-center border border-[#202020]/15 dark:border-white/15 rounded-lg bg-[#F8F5EF] dark:bg-[#0E1512]">
                   <button
                     type="button"
@@ -2405,13 +2391,7 @@ export const ProductDetailPage: React.FC = () => {
                   </span>
                   <button
                     type="button"
-                    onClick={() =>
-                      setQuantity((q) =>
-                        typeof activeVariant.inventory === 'number' && activeVariant.inventory > 0
-                          ? Math.min(activeVariant.inventory, q + 1)
-                          : q + 1
-                      )
-                    }
+                    onClick={() => setQuantity((q) => q + 1)}
                     aria-label={t('Tăng số lượng', 'Increase quantity')}
                     className="px-2.5 py-1.5 text-sm font-bold hover:text-[#00552B] dark:hover:text-[#C6A667] cursor-pointer"
                   >
@@ -2467,14 +2447,6 @@ export const ProductDetailPage: React.FC = () => {
                     <span>{t('Gửi tặng ngay', 'Send Gift Now')}</span>
                   </button>
                 </>
-              ) : !variantBuyable ? (
-                <button
-                  type="button"
-                  disabled
-                  className="px-4 sm:px-6 py-2 rounded-lg bg-[#202020]/12 dark:bg-white/10 text-[#202020]/55 dark:text-[#F1EFEA]/55 text-xs sm:text-sm font-semibold whitespace-nowrap cursor-not-allowed"
-                >
-                  {lang === 'vi' ? variantAvail.labelVi : variantAvail.labelEn}
-                </button>
               ) : (
                 <>
                   <button

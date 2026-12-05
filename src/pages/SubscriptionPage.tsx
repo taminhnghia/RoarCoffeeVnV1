@@ -43,10 +43,21 @@ const GRIND_OPTIONS = [
   { id: 'espresso', vi: 'Xay Máy Espresso (Mịn)', en: 'Espresso Machine (Fine)' },
   { id: 'pourover', vi: 'Xay Pour-Over / V60 (Trung bình thô)', en: 'Pour-Over / V60 (Medium-Coarse)' },
   { id: 'coldbrew', vi: 'Xay Cold Brew (Thô)', en: 'Cold Brew (Coarse)' },
+  { id: 'standard_pack', vi: 'Nguyên bản đóng túi zip / Hộp tiêu chuẩn ROAR', en: 'Original Sealed ROAR Pack / Box' },
+];
+
+const SUB_CATEGORY_TABS = [
+  { id: 'all', vi: 'Tất cả SP', en: 'All' },
+  { id: 'roasted', vi: 'Cà phê Rang', en: 'Roasted' },
+  { id: 'drip_bag', vi: 'Phin giấy', en: 'Drip Bag' },
+  { id: 'instant', vi: 'Hòa tan', en: 'Instant' },
+  { id: 'nuts_snacks_cacao', vi: 'Hạt & Cacao', en: 'Nuts & Cacao' },
+  { id: 'pepper', vi: 'Tiêu Tây Nguyên', en: 'Pepper' },
 ];
 
 const FREQUENCY_OPTIONS = [
-  { days: 14, discountPct: 15, vi: 'Mỗi 14 ngày', en: 'Every 14 Days', noteVi: 'Tiết kiệm cao nhất · Phù hợp uống mỗi ngày', noteEn: 'Highest savings · Best for daily drinkers' },
+  { days: 14, discountPct: 15, vi: 'Mỗi 14 ngày', en: 'Every 14 Days', noteVi: 'Tiết kiệm cao nhất · Uống & ăn hạt mỗi ngày', noteEn: 'Highest savings · Daily ritual' },
+  { days: 15, discountPct: 13, vi: 'Mỗi 15 ngày', en: 'Every 15 Days', noteVi: 'Giao 2 kỳ/tháng (mùng 1 & ngày 15)', noteEn: 'Twice monthly (1st & 15th)' },
   { days: 30, discountPct: 12, vi: 'Mỗi 30 ngày', en: 'Every 30 Days', noteVi: 'Phổ biến nhất · Giao định kỳ hàng tháng', noteEn: 'Most popular · Monthly fresh drop' },
   { days: 45, discountPct: 10, vi: 'Mỗi 45 ngày', en: 'Every 45 Days', noteVi: 'Thong thả · Thưởng thức cuối tuần', noteEn: 'Relaxed pace · Weekend ritual' },
 ];
@@ -70,25 +81,51 @@ export const SubscriptionPage: React.FC = () => {
   const [frequencyDays, setFrequencyDays] = useState(30);
   const [shippingAddress, setShippingAddress] = useState('');
   const [notes, setNotes] = useState('');
+  const [subCategoryFilter, setSubCategoryFilter] = useState('all');
+  const [subSearch, setSubSearch] = useState('');
+  const [autoReminder, setAutoReminder] = useState(true);
 
   const retailCoffees = useMemo(
     () =>
       products.filter(
         (p) =>
-          (p.category === 'roasted' || p.category === 'roasted_beans' || p.category === 'instant') &&
+          (p.category === 'roasted' ||
+            p.category === 'roasted_beans' ||
+            p.category === 'drip_bag' ||
+            p.category === 'instant' ||
+            p.category === 'nuts_snacks_cacao' ||
+            p.category === 'pepper') &&
           p.status === 'active'
       ),
     [products]
   );
+
+  const filteredSubProducts = useMemo(() => {
+    const q = subSearch.trim().toLowerCase();
+    return retailCoffees.filter((p) => {
+      if (subCategoryFilter !== 'all') {
+        if (subCategoryFilter === 'roasted') {
+          if (p.category !== 'roasted' && p.category !== 'roasted_beans') return false;
+        } else if (p.category !== subCategoryFilter) {
+          return false;
+        }
+      }
+      if (!q) return true;
+      return `${p.name_vi} ${p.name_en} ${p.sku}`.toLowerCase().includes(q);
+    });
+  }, [retailCoffees, subCategoryFilter, subSearch]);
 
   const selectedProduct = useMemo(
     () => retailCoffees.find((p) => p.slug === selectedSlug) || retailCoffees[0] || null,
     [retailCoffees, selectedSlug]
   );
 
+  const isBeanProduct =
+    selectedProduct?.category === 'roasted' || selectedProduct?.category === 'roasted_beans';
+
   useEffect(() => {
     setLoading(true);
-    apiFetch('/api/products?limit=60')
+    apiFetch('/api/products?limit=200')
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         const list: Product[] = Array.isArray(d?.products) ? d.products : [];
@@ -134,6 +171,13 @@ export const SubscriptionPage: React.FC = () => {
     if (variants.length > 0 && !variants.some((v) => v.label === selectedVariant)) {
       setSelectedVariant(variants[0].label);
     }
+    const needsGrind =
+      selectedProduct.category === 'roasted' || selectedProduct.category === 'roasted_beans';
+    if (!needsGrind) {
+      setGrindType('standard_pack');
+    } else if (grindType === 'standard_pack') {
+      setGrindType('whole_bean');
+    }
   }, [selectedProduct]);
 
   useEffect(() => {
@@ -162,17 +206,23 @@ export const SubscriptionPage: React.FC = () => {
     }
     setSubmitting(true);
     try {
+      const composedNote = [
+        notes.trim(),
+        autoReminder ? '[Nhắc gia hạn trước 2 ngày qua Email/Zalo]' : '',
+      ]
+        .filter(Boolean)
+        .join(' · ');
       const res = await apiFetch('/api/subscriptions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           productSlug: selectedProduct.slug,
           variantLabel: selectedVariant || matchedVariantObj?.label || '250g',
-          grindType,
+          grindType: isBeanProduct ? grindType : 'standard_pack',
           quantity,
           frequencyDays,
           shippingAddress: shippingAddress.trim(),
-          notes: notes.trim(),
+          notes: composedNote,
         }),
       });
       const data = await res.json();
@@ -226,15 +276,15 @@ export const SubscriptionPage: React.FC = () => {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
           <div className="max-w-3xl">
             <p className="text-[11px] font-mono uppercase tracking-[0.2em] text-[#C6A667]">
-              {t('ROAR COFFEE SUBSCRIPTION · RANG MỚI THEO LỊCH', 'ROAR COFFEE SUBSCRIPTION · ROASTED TO YOUR SCHEDULE')}
+              {t('ROAR SUBSCRIBE & SAVE · CÀ PHÊ · HẠT DINH DƯỠNG · CACAO ĐỊNH KỲ', 'ROAR SUBSCRIBE & SAVE · COFFEE · NUTS · CACAO ON YOUR SCHEDULE')}
             </p>
             <h1 className="mt-1.5 text-2xl sm:text-3xl font-serif font-semibold tracking-tight text-white leading-tight">
-              {t('Không bao giờ hết cà phê tươi vào sáng thứ Hai.', 'Never run out of freshly roasted coffee again.')}
+              {t('Giao Định Kỳ Cà Phê Rang Mới, Hạt Dinh Dưỡng & Cacao — Giảm Đến 15%.', 'Fresh Roasted Coffee, Nuts & Cacao Delivered Automatically — Save up to 15%.')}
             </h1>
             <p className="mt-2 text-xs sm:text-sm text-white/80 leading-relaxed max-w-2xl">
               {t(
-                'Chọn dòng hạt yêu thích, độ xay chuẩn dụng cụ pha và chu kỳ giao hàng. ROAR rang mới trong 48 giờ, giảm cố định đến 15% kèm Freeship toàn quốc.',
-                'Choose your signature roast, grind size, and cadence. Roasted within 48 hours with up to 15% off and free nationwide shipping.'
+                'Chọn bất kỳ sản phẩm nào từ Cà phê rang, Phin giấy, Hòa tan đến Hạt điều, Mắc ca, Granola & Cacao. Chu kỳ linh hoạt 14/15/30/45 ngày kèm Freeship toàn quốc.',
+                'Subscribe to Roasted Coffee, Drip Bags, Instant, Cashews, Macadamias, Granola & Cacao. Flexible 14/15/30/45-day cadences with Free Nationwide Shipping.'
               )}
             </p>
           </div>
@@ -271,7 +321,7 @@ export const SubscriptionPage: React.FC = () => {
                     {t('Bước 01', 'Step 01')}
                   </span>
                   <h2 className="text-lg font-serif font-semibold text-[#202020] dark:text-white">
-                    {t('Chọn dòng cà phê yêu thích', 'Choose your coffee')}
+                    {t('Chọn sản phẩm giao định kỳ (Cà phê, Hạt & Cacao)', 'Choose your recurring product (Coffee, Nuts & Cacao)')}
                   </h2>
                 </div>
                 <Link
@@ -282,13 +332,40 @@ export const SubscriptionPage: React.FC = () => {
                 </Link>
               </div>
 
+              {/* Category Tabs & Quick Search */}
+              <div className="space-y-2.5 mb-3.5">
+                <div className="flex flex-wrap gap-1.5">
+                  {SUB_CATEGORY_TABS.map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setSubCategoryFilter(tab.id)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                        subCategoryFilter === tab.id
+                          ? 'bg-[#00552B] text-white'
+                          : 'bg-[#F8F5EF] dark:bg-[#0E1512] text-[#202020]/75 dark:text-white/75 hover:bg-[#00552B]/10'
+                      }`}
+                    >
+                      {lang === 'vi' ? tab.vi : tab.en}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  type="text"
+                  value={subSearch}
+                  onChange={(e) => setSubSearch(e.target.value)}
+                  placeholder={t('Tìm nhanh cà phê, điều, mắc ca, granola, cacao...', 'Search coffee, cashews, macadamia, granola, cacao...')}
+                  className="w-full rounded-lg border border-[#202020]/15 dark:border-white/15 bg-[#F8F5EF] dark:bg-[#0E1512] px-3 py-2 text-xs"
+                />
+              </div>
+
               {loading ? (
                 <div className="py-10 text-center text-sm text-[#202020]/60 dark:text-white/60">
-                  {t('Đang tải danh mục hạt rang...', 'Loading coffee catalog...')}
+                  {t('Đang tải toàn bộ danh mục ROAR...', 'Loading ROAR catalog...')}
                 </div>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-[380px] overflow-y-auto pr-1">
-                  {retailCoffees.slice(0, 12).map((p) => {
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-[420px] overflow-y-auto pr-1">
+                  {filteredSubProducts.map((p) => {
                     const active = selectedProduct?.slug === p.slug;
                     return (
                       <button
@@ -309,7 +386,7 @@ export const SubscriptionPage: React.FC = () => {
                             {lang === 'vi' ? p.name_vi : p.name_en}
                           </p>
                           <p className="text-xs text-[#202020]/60 dark:text-white/60 truncate">
-                            {lang === 'vi' ? p.tasting_notes_vi : p.tasting_notes_en}
+                            {lang === 'vi' ? p.tasting_notes_vi || p.subtitle_vi : p.tasting_notes_en || p.subtitle_en}
                           </p>
                           <p className="text-xs font-mono font-semibold text-[#00552B] dark:text-[#C6A667] mt-1 tabular-nums">
                             {formatPrice(p.price_vnd, p.price_usd)}
@@ -319,6 +396,11 @@ export const SubscriptionPage: React.FC = () => {
                       </button>
                     );
                   })}
+                  {filteredSubProducts.length === 0 && (
+                    <p className="col-span-2 text-center py-6 text-xs opacity-60">
+                      {t('Không có sản phẩm phù hợp từ khóa tìm kiếm.', 'No products match your search.')}
+                    </p>
+                  )}
                 </div>
               )}
             </div>
@@ -361,19 +443,27 @@ export const SubscriptionPage: React.FC = () => {
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div className="sm:col-span-2">
                   <label className="block text-xs font-semibold uppercase tracking-wider text-[#202020]/70 dark:text-white/70 mb-2">
-                    {t('Độ xay hạt (Xay ngay trước khi đóng gói)', 'Grind Setting (Ground fresh before sealing)')}
+                    {isBeanProduct
+                      ? t('Độ xay hạt (Xay ngay trước khi đóng gói)', 'Grind Setting (Ground fresh before sealing)')
+                      : t('Quy cách chế biến / đóng gói', 'Preparation / Packaging')}
                   </label>
-                  <select
-                    value={grindType}
-                    onChange={(e) => setGrindType(e.target.value)}
-                    className="w-full rounded-xl border border-[#202020]/15 dark:border-white/15 bg-[#F8F5EF] dark:bg-[#0E1512] px-3.5 py-2.5 text-sm text-[#202020] dark:text-white focus:outline-none focus:border-[#00552B]"
-                  >
-                    {GRIND_OPTIONS.map((g) => (
-                      <option key={g.id} value={g.id}>
-                        {lang === 'vi' ? g.vi : g.en}
-                      </option>
-                    ))}
-                  </select>
+                  {isBeanProduct ? (
+                    <select
+                      value={grindType}
+                      onChange={(e) => setGrindType(e.target.value)}
+                      className="w-full rounded-xl border border-[#202020]/15 dark:border-white/15 bg-[#F8F5EF] dark:bg-[#0E1512] px-3.5 py-2.5 text-sm text-[#202020] dark:text-white focus:outline-none focus:border-[#00552B]"
+                    >
+                      {GRIND_OPTIONS.filter((g) => g.id !== 'standard_pack').map((g) => (
+                        <option key={g.id} value={g.id}>
+                          {lang === 'vi' ? g.vi : g.en}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <div className="w-full rounded-xl border border-[#00552B]/25 bg-[#00552B]/5 dark:bg-[#C6A667]/10 px-3.5 py-2.5 text-xs font-semibold text-[#00552B] dark:text-[#C6A667]">
+                      {t('Nguyên bản đóng túi zip / Hộp tiêu chuẩn ROAR (Hàng lô mới nhất)', 'Original Sealed ROAR Pouch / Box (Freshest Production Lot)')}
+                    </div>
+                  )}
                 </div>
 
                 <div>
@@ -412,7 +502,7 @@ export const SubscriptionPage: React.FC = () => {
                 </h2>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {FREQUENCY_OPTIONS.map((opt) => {
                   const active = frequencyDays === opt.days;
                   return (
@@ -420,7 +510,7 @@ export const SubscriptionPage: React.FC = () => {
                       type="button"
                       key={opt.days}
                       onClick={() => setFrequencyDays(opt.days)}
-                      className={`p-4 rounded-xl border text-left transition cursor-pointer ${
+                      className={`p-3.5 rounded-xl border text-left transition cursor-pointer ${
                         active
                           ? 'border-[#00552B] dark:border-[#C6A667] bg-[#00552B]/5 dark:bg-[#C6A667]/10'
                           : 'border-[#202020]/15 dark:border-white/15 hover:border-[#00552B]/40'
@@ -434,7 +524,7 @@ export const SubscriptionPage: React.FC = () => {
                           -{opt.discountPct}%
                         </span>
                       </div>
-                      <p className="text-xs text-[#202020]/65 dark:text-white/65 mt-1.5 leading-snug">
+                      <p className="text-xs text-[#202020]/65 dark:text-white/65 mt-1 leading-snug">
                         {lang === 'vi' ? opt.noteVi : opt.noteEn}
                       </p>
                     </button>
@@ -467,6 +557,22 @@ export const SubscriptionPage: React.FC = () => {
                     className="w-full rounded-xl border border-[#202020]/15 dark:border-white/15 bg-[#F8F5EF] dark:bg-[#0E1512] px-3.5 py-2.5 text-sm text-[#202020] dark:text-white focus:outline-none focus:border-[#00552B]"
                   />
                 </div>
+                <label className="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#F8F5EF] dark:bg-[#0E1512] border border-[#00552B]/15 cursor-pointer">
+                  <div className="text-xs">
+                    <p className="font-semibold text-[#202020] dark:text-white">
+                      {t('Nhắc gia hạn tự động trước 2 ngày (Email / Zalo)', '2-Day Advance Renewal Reminder (Email / Zalo)')}
+                    </p>
+                    <p className="text-[11px] opacity-65">
+                      {t('Giúp bạn dễ dàng đổi món hoặc bỏ qua kỳ trước khi xưởng đóng gói.', 'Easily swap products or skip a drop before packing.')}
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={autoReminder}
+                    onChange={(e) => setAutoReminder(e.target.checked)}
+                    className="accent-[#00552B] w-4 h-4 shrink-0 cursor-pointer"
+                  />
+                </label>
               </div>
             </div>
           </form>

@@ -9,6 +9,7 @@ import {
   ExternalLink,
   Gift,
   Pencil,
+  Search,
   Share2,
   ShoppingBag,
   Sparkles,
@@ -19,7 +20,7 @@ import { useI18n } from '../i18n/I18nContext';
 import { type Product, useStore } from '../context/StoreContext';
 import { MediaImage } from '../components/MediaImage';
 import { fetchProductsWithFallback } from '../lib/staticFallback';
-import { saveActiveAmbassadorCode, type AmbassadorShopData } from '../lib/staticAffiliateRuntime';
+import { MAX_AFFILIATE_PRODUCTS, saveActiveAmbassadorCode, type AmbassadorShopData } from '../lib/staticAffiliateRuntime';
 
 interface AffiliateOrderRow {
   id: number;
@@ -77,6 +78,8 @@ export const AffiliateMiniShopPage: React.FC = () => {
   const [brewStyleInput, setBrewStyleInput] = useState(BREW_STYLES[0]);
   const [selectedSlugs, setSelectedSlugs] = useState<string[]>([]);
   const [notesBySlug, setNotesBySlug] = useState<Record<string, string>>({});
+  const [studioSearch, setStudioSearch] = useState('');
+  const [studioCatFilter, setStudioCatFilter] = useState<string>('all');
   const [saving, setSaving] = useState(false);
   const [converting, setConverting] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -143,7 +146,7 @@ export const AffiliateMiniShopPage: React.FC = () => {
         setDisplayNameInput(d.shop.displayName || user.fullName || '');
         setMottoInput(d.shop.motto || '');
         setBrewStyleInput(d.shop.brewStyle || BREW_STYLES[0]);
-        setSelectedSlugs(Array.isArray(d.shop.favoriteSlugs) ? d.shop.favoriteSlugs.slice(0, 3) : []);
+        setSelectedSlugs(Array.isArray(d.shop.favoriteSlugs) ? d.shop.favoriteSlugs.slice(0, MAX_AFFILIATE_PRODUCTS) : []);
         setNotesBySlug(d.shop.notesBySlug || {});
       }
     } catch {
@@ -160,6 +163,15 @@ export const AffiliateMiniShopPage: React.FC = () => {
       loadMyStudio();
     }
   }, [mode, code, myShop?.handle, loadPublicShop, loadMyStudio]);
+
+  const filteredStudioCatalog = useMemo(() => {
+    const q = studioSearch.trim().toLowerCase();
+    return catalog.filter((p) => {
+      if (studioCatFilter !== 'all' && p.category !== studioCatFilter) return false;
+      if (!q) return true;
+      return `${p.name_vi} ${p.name_en} ${p.sku} ${p.sub_category || ''}`.toLowerCase().includes(q);
+    });
+  }, [catalog, studioSearch, studioCatFilter]);
 
   const shareUrl = useMemo(() => {
     const activeHandle = (mode === 'storefront' ? publicShop?.handle : myShop?.handle) || 'ROAROFFICIAL';
@@ -179,10 +191,11 @@ export const AffiliateMiniShopPage: React.FC = () => {
   };
 
   const handleNativeShare = async () => {
-    const title = t('Gian hàng gu cà phê ROAR của tôi', 'My Curated ROAR Coffee Mini-Shop');
+    const title = t('Gian hàng tuyển chọn ROAR của tôi', 'My Curated ROAR Mini-Shop');
+    const count = mode === 'storefront' ? publicProducts.length : selectedSlugs.length;
     const text = t(
-      'Xem Top 3 gu cà phê ROAR mình yêu thích nhất & nhận mã giảm 10% đơn đầu nhé!',
-      'Check out my Top 3 ROAR coffees and grab 10% off your first order!'
+      `Xem bộ sưu tập ${count} sản phẩm ROAR mình tuyển chọn & nhận mã giảm 10% đơn đầu nhé!`,
+      `Check out my ${count} curated ROAR picks and grab 10% off your first order!`
     );
     if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
       try {
@@ -198,11 +211,20 @@ export const AffiliateMiniShopPage: React.FC = () => {
   const toggleProductPick = (slug: string) => {
     setSelectedSlugs((prev) => {
       if (prev.includes(slug)) {
-        if (prev.length <= 1) return prev;
+        if (prev.length <= 1) {
+          showToast(t('Gian hàng cần tối thiểu 1 sản phẩm.', 'Mini-Shop requires at least 1 product.'));
+          return prev;
+        }
         return prev.filter((s) => s !== slug);
       }
-      if (prev.length >= 3) {
-        return [...prev.slice(1), slug];
+      if (prev.length >= MAX_AFFILIATE_PRODUCTS) {
+        showToast(
+          t(
+            `Tối đa ${MAX_AFFILIATE_PRODUCTS} sản phẩm trong gian hàng cá nhân.`,
+            `Maximum ${MAX_AFFILIATE_PRODUCTS} products in your personal storefront.`
+          )
+        );
+        return prev;
       }
       return [...prev, slug];
     });
@@ -316,8 +338,8 @@ export const AffiliateMiniShopPage: React.FC = () => {
     setCartOpen(true);
     showToast(
       t(
-        'Đã thêm trọn bộ 3 gu Đại Sứ + tự áp mã ưu đãi!',
-        'Added all 3 Ambassador picks + auto-applied discount code!'
+        `Đã thêm trọn bộ ${publicProducts.length} sản phẩm Đại Sứ + tự áp mã ưu đãi!`,
+        `Added all ${publicProducts.length} Ambassador picks + auto-applied discount code!`
       )
     );
   };
@@ -407,7 +429,10 @@ export const AffiliateMiniShopPage: React.FC = () => {
                   <span className="font-mono">@{publicShop.handle}</span>
                 </div>
                 <h2 className="text-xl sm:text-2xl font-bold text-white leading-tight">
-                  {t(`Top 3 Gu Cà Phê Tủ Của ${publicShop.displayName}`, `${publicShop.displayName}'s Top 3 ROAR Picks`)}
+                  {t(
+                    `Bộ Sưu Tập ${publicProducts.length} Sản Phẩm Tuyển Chọn Của ${publicShop.displayName}`,
+                    `${publicShop.displayName}'s ${publicProducts.length} Curated ROAR Picks`
+                  )}
                 </h2>
                 <p className="text-sm text-[#F8F5EF]/85 leading-relaxed">
                   &ldquo;{publicShop.motto || t('Rang mới mỗi ngày — đậm vị nguyên bản Cao Nguyên.', 'Freshly roasted daily — pure Highland character.')}&rdquo;
@@ -431,7 +456,10 @@ export const AffiliateMiniShopPage: React.FC = () => {
                 >
                   <ShoppingBag className="w-4 h-4" />
                   <span>
-                    {t(`Mua trọn 3 gu · ${formatPrice(bundleSubtotalVnd)}`, `Bundle All 3 · ${formatPrice(bundleSubtotalVnd)}`)}
+                    {t(
+                      `Mua trọn bộ ${publicProducts.length} món · ${formatPrice(bundleSubtotalVnd)}`,
+                      `Bundle All ${publicProducts.length} · ${formatPrice(bundleSubtotalVnd)}`
+                    )}
                   </span>
                 </button>
                 <button
@@ -445,8 +473,8 @@ export const AffiliateMiniShopPage: React.FC = () => {
               </div>
             </section>
 
-            {/* Top 3 Curated Coffee Grid */}
-            <section className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            {/* Curated Ambassador Product Grid */}
+            <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {publicProducts.map((p, idx) => {
                 const firstVar = p.variants?.[0];
                 const priceVnd = firstVar?.priceVnd || p.price_vnd;
@@ -472,7 +500,7 @@ export const AffiliateMiniShopPage: React.FC = () => {
                       </Link>
                       <div className="p-5 space-y-2.5">
                         <p className="text-xs font-mono text-[#00552B] dark:text-[#C6A667]">
-                          0{idx + 1}. {t('Lựa chọn Đại Sứ', 'Ambassador Pick')} · {p.sku}
+                          {String(idx + 1).padStart(2, '0')}. {t('Lựa chọn Đại Sứ', 'Ambassador Pick')} · {p.sku}
                         </p>
                         <Link
                           to={localePath(`/product/${p.slug}`)}
@@ -721,18 +749,61 @@ export const AffiliateMiniShopPage: React.FC = () => {
                 </label>
               </div>
 
-              {/* Pick Top 3 Products */}
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between text-xs">
+              {/* Pick Custom Products (1 to 24 across full active catalog) */}
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="font-semibold text-[#202020] dark:text-[#F1EFEA]">
-                    {t(`Chọn Top 3 sản phẩm tủ (${selectedSlugs.length}/3)`, `Select Top 3 Products (${selectedSlugs.length}/3)`)}
+                    {t(
+                      `Chọn sản phẩm trưng bày gian hàng (${selectedSlugs.length}/${MAX_AFFILIATE_PRODUCTS})`,
+                      `Select Storefront Products (${selectedSlugs.length}/${MAX_AFFILIATE_PRODUCTS})`
+                    )}
                   </span>
                   <span className="text-[11px] text-[#202020]/55 dark:text-white/55">
-                    {t('Bấm vào sản phẩm để chọn / bỏ chọn', 'Tap items to select')}
+                    {t('Chọn linh hoạt 1–24 sản phẩm từ toàn bộ danh mục', 'Pick 1–24 products from the full catalog')}
                   </span>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[260px] overflow-y-auto pr-1">
-                  {catalog.slice(0, 16).map((p) => {
+
+                {/* Search & Category Filters */}
+                <div className="space-y-2">
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-[#202020]/45 dark:text-white/45 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={studioSearch}
+                      onChange={(e) => setStudioSearch(e.target.value)}
+                      placeholder={t('Tìm cà phê, hạt điều, mắc ca, cacao, mã SKU...', 'Search coffee, nuts, snacks, cacao, SKU...')}
+                      className="w-full rounded-lg bg-[#F8F5EF] dark:bg-[#0E1512] border border-[#202020]/15 dark:border-white/15 pl-9 pr-3 py-2 text-xs"
+                    />
+                  </div>
+                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                    {[
+                      { id: 'all', vi: 'Tất cả', en: 'All' },
+                      { id: 'roasted', vi: 'Rang xay', en: 'Roasted' },
+                      { id: 'roasted_beans', vi: 'Hạt rang', en: 'Beans' },
+                      { id: 'drip_bag', vi: 'Phin giấy', en: 'Drip Bag' },
+                      { id: 'instant', vi: 'Hòa tan', en: 'Instant' },
+                      { id: 'nuts_snacks_cacao', vi: 'Hạt, Đồ ăn nhẹ & Cacao', en: 'Nuts & Cacao' },
+                      { id: 'pepper', vi: 'Tiêu Tây Nguyên', en: 'Pepper' },
+                      { id: 'gift_voucher', vi: 'Quà tặng', en: 'Gifts' },
+                    ].map((cat) => (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setStudioCatFilter(cat.id)}
+                        className={`px-2.5 py-1 rounded-md text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                          studioCatFilter === cat.id
+                            ? 'bg-[#00552B] text-white'
+                            : 'bg-[#F8F5EF] dark:bg-[#0E1512] text-[#202020]/75 dark:text-white/75 hover:bg-[#00552B]/10'
+                        }`}
+                      >
+                        {t(cat.vi, cat.en)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[340px] overflow-y-auto pr-1">
+                  {filteredStudioCatalog.map((p) => {
                     const pickedIdx = selectedSlugs.indexOf(p.slug);
                     const isPicked = pickedIdx !== -1;
                     return (
@@ -769,14 +840,22 @@ export const AffiliateMiniShopPage: React.FC = () => {
                       </button>
                     );
                   })}
+                  {filteredStudioCatalog.length === 0 && (
+                    <p className="col-span-full text-center text-xs text-[#202020]/55 dark:text-white/55 py-6">
+                      {t('Không tìm thấy sản phẩm khớp bộ lọc.', 'No products matched your filter.')}
+                    </p>
+                  )}
                 </div>
               </div>
 
-              {/* Personal tasting quotes for the selected 3 */}
+              {/* Personal tasting quotes for the selected products */}
               {selectedSlugs.length > 0 && (
                 <div className="space-y-2.5 pt-2 border-t border-[#202020]/8 dark:border-white/10">
                   <p className="text-xs font-semibold text-[#202020] dark:text-[#F1EFEA]">
-                    {t('Cảm nhận riêng của bạn cho từng gu đã chọn', 'Your Personal Tasting Note per Pick')}
+                    {t(
+                      `Cảm nhận riêng của bạn cho ${selectedSlugs.length} sản phẩm đã chọn`,
+                      `Your Personal Note for ${selectedSlugs.length} Selected Picks`
+                    )}
                   </p>
                   {selectedSlugs.map((slug) => {
                     const prod = catalog.find((p) => p.slug === slug);

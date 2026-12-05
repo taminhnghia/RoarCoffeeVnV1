@@ -669,7 +669,7 @@ export function registerOpsPosRoutes(app: express.Express, db: Database.Database
     });
   });
 
-  // 4. Showroom Counter Mini POS Atomic Checkout
+  // 4. Showroom Counter Mini POS Atomic Checkout (All Products + Exact Variant Stock + Manual Discount)
   app.post('/api/admin/pos/checkout', deps.requirePermission('orders'), (req: any, res) => {
     const {
       items = [],
@@ -678,6 +678,7 @@ export function registerOpsPosRoutes(app: express.Express, db: Database.Database
       customerPhone = '',
       paymentMethod = 'cash',
       voucherCode = '',
+      manualDiscountVnd = 0,
       cashReceivedVnd = 0,
       notes = '',
     } = req.body || {};
@@ -701,6 +702,7 @@ export function registerOpsPosRoutes(app: express.Express, db: Database.Database
           nameVi: string;
           nameEn: string;
           variantLabel: string;
+          matchedVariantIndex: number;
           quantity: number;
           unitPriceVnd: number;
           lineTotalVnd: number;
@@ -714,26 +716,44 @@ export function registerOpsPosRoutes(app: express.Express, db: Database.Database
           if (!prod) {
             throw new Error(`Không tìm thấy sản phẩm #${prodId} trong kho.`);
           }
-          const availInv = Number(prod.inventory ?? 0);
-          if (availInv < qty) {
-            throw new Error(`Sản phẩm "${prod.name_vi}" chỉ còn ${availInv} trong kho.`);
-          }
 
           let unitPriceVnd = Number(prod.price_vnd || 0);
           let variantLabel = String(raw?.variantLabel || 'Tiêu chuẩn').trim().slice(0, 80);
+          const requestedVariantSku = String(raw?.variantSku || '').trim().toUpperCase();
           let sku = String(prod.sku || '');
+          let matchedVariantIndex = -1;
+          let matchedVariantStock: number | null = null;
+
           try {
             const variants = JSON.parse(prod.variants_json || '[]');
             if (Array.isArray(variants) && variants.length > 0) {
-              const matchedVar = variants.find((v: any) => String(v?.label || '') === variantLabel) || variants[0];
-              if (matchedVar && Number(matchedVar.priceVnd || 0) > 0) {
-                unitPriceVnd = Number(matchedVar.priceVnd);
+              let idx = requestedVariantSku
+                ? variants.findIndex((v: any) => String(v?.sku || '').trim().toUpperCase() === requestedVariantSku)
+                : -1;
+              if (idx < 0) {
+                idx = variants.findIndex((v: any) => String(v?.label || '') === variantLabel);
+              }
+              if (idx < 0) idx = 0;
+              const matchedVar = variants[idx];
+              if (matchedVar) {
+                matchedVariantIndex = idx;
+                if (Number(matchedVar.priceVnd || 0) > 0) {
+                  unitPriceVnd = Number(matchedVar.priceVnd);
+                }
                 variantLabel = String(matchedVar.label || variantLabel);
                 if (matchedVar.sku) sku = String(matchedVar.sku);
+                if (typeof matchedVar.stock === 'number' && Number.isFinite(matchedVar.stock)) {
+                  matchedVariantStock = Number(matchedVar.stock);
+                }
               }
             }
           } catch {
             // use base price
+          }
+
+          const availInv = matchedVariantStock !== null ? matchedVariantStock : Number(prod.inventory ?? 0);
+          if (availInv < qty) {
+            throw new Error(`Sản phẩm "${prod.name_vi} (${variantLabel})" chỉ còn ${availInv} trong kho.`);
           }
 
           const lineTotalVnd = Math.round(unitPriceVnd * qty);
@@ -744,6 +764,7 @@ export function registerOpsPosRoutes(app: express.Express, db: Database.Database
             nameVi: prod.name_vi,
             nameEn: prod.name_en,
             variantLabel,
+            matchedVariantIndex,
             quantity: qty,
             unitPriceVnd,
             lineTotalVnd,
@@ -781,6 +802,13 @@ export function registerOpsPosRoutes(app: express.Express, db: Database.Database
           appliedVoucher = promo.code;
           db.prepare('UPDATE promotions SET used_count = used_count + 1 WHERE id = ?').run(promo.id);
         }
+
+        // Optional cashier manual counter discount (clamped safely to remaining subtotal)
+        const cleanManualDiscount = Math.max(
+          0,
+          Math.min(subtotal - discountAmount, Math.round(Number(manualDiscountVnd || 0)))
+        );
+        discountAmount += cleanManualDiscount;
 
         const member = memberId
           ? (db.prepare('SELECT * FROM users WHERE id = ?').get(Number(memberId)) as any)
@@ -833,11 +861,16 @@ export function registerOpsPosRoutes(app: express.Express, db: Database.Database
         const finalPayable = Math.max(0, total - pointsDiscount);
         const pointsAwarded = member && paymentMethod !== 'points' ? Math.floor((finalPayable / 10000) * ptsPer10k) : 0;
 
-        const cleanCustName = String(member?.full_name || customerName || 'Khách mua tại Showroom').trim();
-        const cleanCustPhone = String(member?.phone || customerPhone || '').trim();
-        const cleanCustEmail = String(member?.email || '').trim().toLowerCase();
+        const cleanCustName = String(member?.full_name || customerName || 'Khách mua tại Showroom').trim().slice(0, 120);
+        const cleanCustPhone = String(member?.phone || customerPhone || '').trim().slice(0, 32);
+        const cleanCustEmail = String(member?.email || '').trim().toLowerCase().slice(0, 120);
         const staffEmail = String(req.authUser?.email || 'pos');
-        const noteText = [String(notes || '').trim(), `POS Cashier: ${staffEmail}`].filter(Boolean).join(' · ');
+        const noteParts = [
+          String(notes || '').trim().slice(0, 240),
+          cleanManualDiscount > 0 ? `Chiết khấu quầy: -${cleanManualDiscount.toLocaleString('vi-VN')}₫` : '',
+          `POS Cashier: ${staffEmail}`,
+        ].filter(Boolean);
+        const noteText = noteParts.join(' · ');
 
         const insOrder = db
           .prepare(`
@@ -871,7 +904,10 @@ export function registerOpsPosRoutes(app: express.Express, db: Database.Database
             variant_label, quantity, unit_price_vnd, line_total_vnd
           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         `);
-        const decStockStmt = db.prepare('UPDATE products SET inventory = MAX(0, inventory - ?) WHERE id = ?');
+        const insertInvLogStmt = db.prepare(`
+          INSERT INTO inventory_logs (product_id, sku, product_name, delta, previous_qty, new_qty, reason, note, actor_email)
+          VALUES (?, ?, ?, ?, ?, ?, 'order_deduct', ?, ?)
+        `);
 
         for (const it of resolvedItems) {
           insertItemStmt.run(
@@ -885,14 +921,60 @@ export function registerOpsPosRoutes(app: express.Express, db: Database.Database
             it.unitPriceVnd,
             it.lineTotalVnd
           );
-          decStockStmt.run(it.quantity, it.productId);
-          const updatedProd = db.prepare('SELECT inventory FROM products WHERE id = ?').get(it.productId) as any;
-          const remainingInv = Number(updatedProd?.inventory ?? 0);
-          if (remainingInv <= 5) {
+
+          const latestProd = db.prepare('SELECT inventory, variants_json, low_stock_threshold FROM products WHERE id = ?').get(it.productId) as any;
+          const prevInv = Number(latestProd?.inventory ?? 0);
+          let nextInv = Math.max(0, prevInv - it.quantity);
+          let threshold = Number(latestProd?.low_stock_threshold ?? 10);
+          let prevLogQty = prevInv;
+          let newLogQty = nextInv;
+
+          try {
+            const variants = JSON.parse(latestProd?.variants_json || '[]');
+            if (Array.isArray(variants) && it.matchedVariantIndex >= 0 && variants[it.matchedVariantIndex]) {
+              const targetVar = variants[it.matchedVariantIndex];
+              if (typeof targetVar.stock === 'number' && Number.isFinite(targetVar.stock)) {
+                prevLogQty = Number(targetVar.stock);
+                newLogQty = Math.max(0, prevLogQty - it.quantity);
+                targetVar.stock = newLogQty;
+                if (typeof targetVar.lowStockThreshold === 'number' && targetVar.lowStockThreshold > 0) {
+                  threshold = targetVar.lowStockThreshold;
+                }
+                const allHaveStock = variants.every((v: any) => typeof v?.stock === 'number' && Number.isFinite(v.stock));
+                if (allHaveStock) {
+                  nextInv = variants.reduce((sum: number, v: any) => sum + Math.max(0, Number(v.stock || 0)), 0);
+                }
+                db.prepare('UPDATE products SET inventory = ?, variants_json = ? WHERE id = ?').run(
+                  nextInv,
+                  JSON.stringify(variants),
+                  it.productId
+                );
+              } else {
+                db.prepare('UPDATE products SET inventory = ? WHERE id = ?').run(nextInv, it.productId);
+              }
+            } else {
+              db.prepare('UPDATE products SET inventory = ? WHERE id = ?').run(nextInv, it.productId);
+            }
+          } catch {
+            db.prepare('UPDATE products SET inventory = ? WHERE id = ?').run(nextInv, it.productId);
+          }
+
+          insertInvLogStmt.run(
+            it.productId,
+            it.sku,
+            `${it.nameVi} (${it.variantLabel})`,
+            -it.quantity,
+            prevLogQty,
+            newLogQty,
+            `Mini POS ${orderNumber}`,
+            staffEmail
+          );
+
+          if (newLogQty <= Math.max(5, threshold)) {
             lowStockTriggered.push({
               sku: it.sku,
-              name: it.nameVi,
-              remaining: remainingInv,
+              name: `${it.nameVi} (${it.variantLabel})`,
+              remaining: newLogQty,
             });
           }
         }
@@ -963,5 +1045,211 @@ export function registerOpsPosRoutes(app: express.Express, db: Database.Database
     } catch (err: any) {
       res.status(400).json({ error: err?.message || 'Không thể hoàn tất đơn POS.' });
     }
+  });
+
+  // 5. Today's POS Shift Summary & Recent Bills for Reprint
+  app.get('/api/admin/pos/recent', deps.requirePermission('orders'), (_req, res) => {
+    const todayOrders = db
+      .prepare(`
+        SELECT id, order_number, customer_name, customer_phone, subtotal, discount_amount,
+               points_discount, total, payment_method, voucher_code, notes, created_at
+        FROM orders
+        WHERE order_number LIKE 'POS-%' AND date(created_at, '+7 hours') = date('now', '+7 hours')
+        ORDER BY id DESC
+      `)
+      .all() as any[];
+
+    const recentOrders = db
+      .prepare(`
+        SELECT id, order_number, customer_name, customer_phone, subtotal, discount_amount,
+               points_discount, total, payment_method, voucher_code, notes, created_at
+        FROM orders
+        WHERE order_number LIKE 'POS-%'
+        ORDER BY id DESC
+        LIMIT 20
+      `)
+      .all() as any[];
+
+    const itemsStmt = db.prepare('SELECT * FROM order_items WHERE order_id = ?');
+    const ordersWithItems = recentOrders.map((ord) => ({
+      ...ord,
+      items: itemsStmt.all(ord.id),
+    }));
+
+    const shiftSummary = {
+      billCount: todayOrders.length,
+      totalRevenueVnd: todayOrders.reduce((s, o) => s + Number(o.total || 0), 0),
+      cashVnd: todayOrders.filter((o) => o.payment_method === 'cash').reduce((s, o) => s + Number(o.total || 0), 0),
+      vietqrVnd: todayOrders.filter((o) => o.payment_method === 'vietqr').reduce((s, o) => s + Number(o.total || 0), 0),
+      walletVnd: todayOrders.filter((o) => o.payment_method === 'wallet').reduce((s, o) => s + Number(o.total || 0), 0),
+      pointsDiscountVnd: todayOrders.reduce((s, o) => s + Number(o.points_discount || 0), 0),
+    };
+
+    res.json({ ok: true, shiftSummary, recentOrders: ordersWithItems });
+  });
+
+  // 6. Smart Reorder Forecasting (7-day sales velocity, Days of Supply & Active Subscriptions Queue)
+  app.get('/api/admin/ops/smart-reorder', deps.requirePermission('overview'), (_req, res) => {
+    const soldRows = db
+      .prepare(`
+        SELECT oi.sku, oi.product_id, SUM(oi.quantity) AS sold_7d
+        FROM order_items oi
+        JOIN orders o ON o.id = oi.order_id
+        WHERE o.created_at >= datetime('now', '-7 days')
+          AND LOWER(COALESCE(o.order_status, '')) NOT IN ('cancelled', 'canceled', 'returned', 'refunded')
+        GROUP BY oi.sku, oi.product_id
+      `)
+      .all() as Array<{ sku: string; product_id: number; sold_7d: number }>;
+
+    const soldBySku = new Map<string, number>();
+    const soldByProd = new Map<number, number>();
+    for (const r of soldRows) {
+      if (r.sku) soldBySku.set(String(r.sku).toUpperCase(), Number(r.sold_7d || 0));
+      soldByProd.set(Number(r.product_id), (soldByProd.get(Number(r.product_id)) || 0) + Number(r.sold_7d || 0));
+    }
+
+    const products = db
+      .prepare("SELECT id, sku, slug, name_vi, name_en, category, price_vnd, inventory, low_stock_threshold, variants_json FROM products WHERE status != 'draft' ORDER BY id ASC")
+      .all() as any[];
+
+    const forecasts: Array<{
+      productId: number;
+      sku: string;
+      nameVi: string;
+      nameEn: string;
+      variantLabel: string;
+      category: string;
+      currentStock: number;
+      threshold: number;
+      sold7d: number;
+      dailyVelocity: number;
+      daysOfSupply: number;
+      suggestedReorderQty: number;
+      unitPriceVnd: number;
+      estCostVnd: number;
+      urgency: 'critical' | 'warning' | 'watch' | 'healthy';
+    }> = [];
+
+    for (const p of products) {
+      const baseThreshold = Math.max(5, Number(p.low_stock_threshold ?? 10));
+      let pushedVariants = false;
+      try {
+        const variants = JSON.parse(p.variants_json || '[]');
+        if (Array.isArray(variants) && variants.length > 0 && variants.some((v: any) => typeof v?.stock === 'number')) {
+          for (const v of variants) {
+            const vSku = String(v?.sku || p.sku || '').toUpperCase();
+            const vStock = Math.max(0, Number(v?.stock ?? 0));
+            const vThreshold = Math.max(4, Number(v?.lowStockThreshold ?? baseThreshold));
+            const vPrice = Number(v?.priceVnd || p.price_vnd || 0);
+            const sold7d = soldBySku.get(vSku) || 0;
+            const dailyVelocity = Number((sold7d / 7).toFixed(2));
+            const daysOfSupply = dailyVelocity > 0 ? Math.round(vStock / dailyVelocity) : 999;
+            const targetStock = Math.max(vThreshold * 3, Math.ceil(dailyVelocity * 21));
+            const suggestedReorderQty = Math.max(0, targetStock - vStock);
+            const urgency: 'critical' | 'warning' | 'watch' | 'healthy' =
+              vStock === 0 || daysOfSupply <= 3
+                ? 'critical'
+                : vStock <= vThreshold || daysOfSupply <= 7
+                  ? 'warning'
+                  : vStock <= Math.round(vThreshold * 1.6) || daysOfSupply <= 14
+                    ? 'watch'
+                    : 'healthy';
+
+            forecasts.push({
+              productId: p.id,
+              sku: vSku,
+              nameVi: p.name_vi,
+              nameEn: p.name_en,
+              variantLabel: String(v?.label || 'Tiêu chuẩn'),
+              category: p.category,
+              currentStock: vStock,
+              threshold: vThreshold,
+              sold7d,
+              dailyVelocity,
+              daysOfSupply,
+              suggestedReorderQty: urgency === 'healthy' ? 0 : Math.max(10, suggestedReorderQty),
+              unitPriceVnd: vPrice,
+              estCostVnd: Math.round(vPrice * 0.55),
+              urgency,
+            });
+          }
+          pushedVariants = true;
+        }
+      } catch {
+        // fallback to product level
+      }
+
+      if (!pushedVariants) {
+        const stock = Math.max(0, Number(p.inventory ?? 0));
+        const sold7d = soldByProd.get(Number(p.id)) || 0;
+        const dailyVelocity = Number((sold7d / 7).toFixed(2));
+        const daysOfSupply = dailyVelocity > 0 ? Math.round(stock / dailyVelocity) : 999;
+        const targetStock = Math.max(baseThreshold * 3, Math.ceil(dailyVelocity * 21));
+        const suggestedReorderQty = Math.max(0, targetStock - stock);
+        const unitPriceVnd = Number(p.price_vnd || 0);
+        const urgency: 'critical' | 'warning' | 'watch' | 'healthy' =
+          stock === 0 || daysOfSupply <= 3
+            ? 'critical'
+            : stock <= baseThreshold || daysOfSupply <= 7
+              ? 'warning'
+              : stock <= Math.round(baseThreshold * 1.6) || daysOfSupply <= 14
+                ? 'watch'
+                : 'healthy';
+
+        forecasts.push({
+          productId: p.id,
+          sku: String(p.sku || ''),
+          nameVi: p.name_vi,
+          nameEn: p.name_en,
+          variantLabel: 'Tiêu chuẩn',
+          category: p.category,
+          currentStock: stock,
+          threshold: baseThreshold,
+          sold7d,
+          dailyVelocity,
+          daysOfSupply,
+          suggestedReorderQty: urgency === 'healthy' ? 0 : Math.max(10, suggestedReorderQty),
+          unitPriceVnd,
+          estCostVnd: Math.round(unitPriceVnd * 0.55),
+          urgency,
+        });
+      }
+    }
+
+    const urgencyRank = { critical: 0, warning: 1, watch: 2, healthy: 3 };
+    forecasts.sort((a, b) => {
+      if (urgencyRank[a.urgency] !== urgencyRank[b.urgency]) return urgencyRank[a.urgency] - urgencyRank[b.urgency];
+      if (a.daysOfSupply !== b.daysOfSupply) return a.daysOfSupply - b.daysOfSupply;
+      return a.currentStock - b.currentStock;
+    });
+
+    const urgentItems = forecasts.filter((f) => f.urgency !== 'healthy');
+    const dueSubscriptions = db
+      .prepare(`
+        SELECT s.id, s.product_name_vi, s.product_name_en, s.variant_label, s.grind_type,
+               s.quantity, s.frequency_days, s.next_delivery_date, s.shipping_address, s.notes,
+               u.full_name, u.phone, u.email
+        FROM coffee_subscriptions s
+        LEFT JOIN users u ON u.id = s.user_id
+        WHERE s.status = 'active' AND s.next_delivery_date <= date('now', '+14 days')
+        ORDER BY s.next_delivery_date ASC
+        LIMIT 30
+      `)
+      .all();
+
+    res.json({
+      ok: true,
+      generatedAt: new Date().toISOString(),
+      summary: {
+        criticalCount: forecasts.filter((f) => f.urgency === 'critical').length,
+        warningCount: forecasts.filter((f) => f.urgency === 'warning').length,
+        watchCount: forecasts.filter((f) => f.urgency === 'watch').length,
+        totalSuggestedUnits: urgentItems.reduce((s, f) => s + f.suggestedReorderQty, 0),
+        totalEstPoCostVnd: urgentItems.reduce((s, f) => s + f.suggestedReorderQty * f.estCostVnd, 0),
+        upcomingSubscriptionsCount: dueSubscriptions.length,
+      },
+      items: urgentItems.slice(0, 60),
+      dueSubscriptions,
+    });
   });
 }

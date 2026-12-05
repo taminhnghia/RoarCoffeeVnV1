@@ -112,7 +112,6 @@ const CATEGORY_NAMES: Record<string, { vi: string; en: string }> = {
   roasted_beans: { vi: 'Hạt rang', en: 'Roasted Beans' },
   drip_bag: { vi: 'Phin giấy', en: 'Drip Bag Coffee' },
   instant: { vi: 'Hòa tan', en: 'Instant' },
-  nuts_snacks_cacao: { vi: 'Hạt, Đồ ăn nhẹ & Cacao', en: 'Nuts, Snacks & Cacao' },
   pepper: { vi: 'Tiêu Tây Nguyên', en: 'Highland Pepper' },
   green_bean: { vi: 'Nhân xanh B2B', en: 'Green Coffee' },
   gift_voucher: { vi: 'Gift Voucher & Quà tặng', en: 'Gift Vouchers & Merch' },

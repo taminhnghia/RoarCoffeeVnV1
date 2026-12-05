@@ -1,3 +1,8 @@
+import {
+  ensureLoudspeakerAudioSession,
+  registerLoudspeakerContext,
+} from '../lib/mobileLoudspeakerAudio';
+
 // Web Audio API multi-genre generative soundscape engine for ROAR Café Chill
 // Synthesizes diverse cafe playlists across Jazz, Pop, Ballad, Lo-Fi Chill, Bossa Nova & Acoustic,
 // plus Highland rain texture and cozy Phin coffee bar ambiance.
@@ -545,6 +550,7 @@ class RoarCafeAudioEngine {
 
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
+    ensureLoudspeakerAudioSession();
     if (!this.ctx) {
       const AudioCtx =
         window.AudioContext ||
@@ -569,9 +575,11 @@ class RoarCafeAudioEngine {
       this.cafeGain.connect(this.masterGain);
 
       this.noiseBuffer = this.createPinkNoiseBuffer(this.ctx, 2);
+      registerLoudspeakerContext(this.ctx);
     }
-    if (this.ctx.state === 'suspended') {
-      void this.ctx.resume();
+    const state = this.ctx.state as AudioContextState | 'interrupted';
+    if (state === 'suspended' || state === 'interrupted') {
+      void this.ctx.resume().catch(() => {});
     }
     return this.ctx;
   }

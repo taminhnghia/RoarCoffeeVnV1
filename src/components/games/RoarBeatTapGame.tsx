@@ -30,7 +30,7 @@ interface RoarBeatTapGameProps {
   onDemoResult: (reward: GameRewardRecord) => void;
 }
 
-type TrackId = 'groove' | 'espresso' | 'overdrive';
+type TrackId = 'lofi' | 'sunset' | 'groove' | 'funk' | 'espresso' | 'overdrive';
 
 interface TrackDef {
   id: TrackId;
@@ -76,6 +76,40 @@ interface FloatingJudge {
 
 const TRACKS: TrackDef[] = [
   {
+    id: 'lofi',
+    nameVi: 'Café Lo-Fi Sáng Sớm',
+    nameEn: 'Morning Café Lo-Fi',
+    diffVi: 'Thư giãn · 88 BPM',
+    diffEn: 'Chill · 88 BPM',
+    bpm: 88,
+    approachMs: 1540,
+    durationSec: 32,
+    bassLine: [130.81, 146.83, 164.81, 174.61, 196.0, 174.61, 164.81, 146.83],
+    pattern: [
+      [0], [], [], [], [1], [], [], [],
+      [2], [], [], [], [3], [], [2], [],
+      [0], [], [1], [], [2], [], [], [],
+      [3], [], [1], [], [0, 3], [], [], [],
+    ],
+  },
+  {
+    id: 'sunset',
+    nameVi: 'Hoàng Hôn Sài Gòn',
+    nameEn: 'Saigon Sunset Chill',
+    diffVi: 'Dễ · 96 BPM',
+    diffEn: 'Easy · 96 BPM',
+    bpm: 96,
+    approachMs: 1450,
+    durationSec: 32,
+    bassLine: [110.0, 130.81, 164.81, 146.83, 174.61, 164.81, 146.83, 130.81],
+    pattern: [
+      [0], [], [2], [], [1], [], [], [],
+      [3], [], [1], [], [2], [], [0], [],
+      [0], [], [1], [], [2], [], [3], [],
+      [2], [], [1], [], [0, 2], [], [], [],
+    ],
+  },
+  {
     id: 'groove',
     nameVi: 'Nhịp Cao Nguyên',
     nameEn: 'Highland Groove',
@@ -93,6 +127,23 @@ const TRACKS: TrackDef[] = [
     ],
   },
   {
+    id: 'funk',
+    nameVi: 'Đà Lạt Disco Funk',
+    nameEn: 'Dalat Disco Funk',
+    diffVi: 'Sôi động · 116 BPM',
+    diffEn: 'Groovy · 116 BPM',
+    bpm: 116,
+    approachMs: 1240,
+    durationSec: 34,
+    bassLine: [146.83, 164.81, 196.0, 220.0, 196.0, 164.81, 146.83, 130.81],
+    pattern: [
+      [0], [], [1], [], [2], [3], [], [2],
+      [1], [], [0, 2], [], [3], [], [1, 3], [],
+      [0], [], [2], [1], [3], [], [2], [],
+      [0, 3], [], [1], [], [2], [3], [], [],
+    ],
+  },
+  {
     id: 'espresso',
     nameVi: 'Espresso Rush',
     nameEn: 'Espresso Rush',
@@ -100,7 +151,7 @@ const TRACKS: TrackDef[] = [
     diffEn: 'Hard · 126 BPM',
     bpm: 126,
     approachMs: 1120,
-    durationSec: 32,
+    durationSec: 34,
     bassLine: [146.83, 174.61, 196.0, 220.0, 174.61, 164.81, 146.83, 130.81],
     pattern: [
       [0], [], [1], [2], [3], [], [2], [1],
@@ -117,7 +168,7 @@ const TRACKS: TrackDef[] = [
     diffEn: 'Extreme · 142 BPM',
     bpm: 142,
     approachMs: 960,
-    durationSec: 32,
+    durationSec: 34,
     bassLine: [110.0, 130.81, 146.83, 164.81, 196.0, 164.81, 146.83, 130.81],
     pattern: [
       [0], [1], [2], [3], [2], [1], [0, 3], [],
@@ -130,12 +181,12 @@ const TRACKS: TrackDef[] = [
 
 function buildStageTrack(base: TrackDef, stage: number): TrackDef & { targetScore: number; hitWindowMs: number } {
   const s = Math.max(1, stage);
-  const bpmBoost = (s - 1) * 6;
-  const scaledBpm = Math.min(182, base.bpm + bpmBoost);
-  const approachMs = Math.max(680, base.approachMs - (s - 1) * 52);
+  const bpmBoost = (s - 1) * 4;
+  const scaledBpm = Math.min(176, base.bpm + bpmBoost);
+  const approachMs = Math.max(760, base.approachMs - (s - 1) * 38);
   const durationSec = Math.min(44, base.durationSec + Math.floor((s - 1) * 1.5));
-  const hitWindowMs = Math.max(122, 175 - (s - 1) * 4);
-  const targetScore = 360 + (s - 1) * 240;
+  const hitWindowMs = Math.max(132, 185 - (s - 1) * 3);
+  const targetScore = 340 + (s - 1) * 210;
   // On stage 4+, enrich empty steps with syncopated beats for escalating rhythm density
   const pattern =
     s >= 4

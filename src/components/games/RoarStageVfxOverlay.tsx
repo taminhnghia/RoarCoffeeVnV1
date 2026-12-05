@@ -8,6 +8,7 @@ interface RoarStageVfxOverlayProps {
   musicActive: boolean;
   accentColor?: string;
   containerRef?: React.RefObject<HTMLDivElement | null>;
+  bossMode?: boolean;
 }
 
 interface SparkParticle {
@@ -22,6 +23,8 @@ interface SparkParticle {
   kind: 'spark' | 'star' | 'ribbon';
   rot: number;
   vrot: number;
+  tilt: number;
+  vtilt: number;
 }
 
 interface StageShockwave {
@@ -36,6 +39,7 @@ interface StageShockwave {
 
 interface StageBolt {
   pts: Array<{ x: number; y: number }>;
+  branches: Array<Array<{ x: number; y: number }>>;
   color: string;
   life: number;
 }
@@ -50,9 +54,26 @@ interface AmbientMote {
   color: string;
 }
 
+interface CometPoint {
+  x: number;
+  y: number;
+  life: number;
+  color: string;
+}
+
+interface FloatingCallout {
+  text: string;
+  x: number;
+  y: number;
+  vy: number;
+  color: string;
+  life: number;
+  scale: number;
+}
+
 const VICTORY_COLORS = ['#FDE047', '#34D399', '#38BDF8', '#F472B6', '#FB923C', '#C6A667', '#FFFFFF'];
 
-function buildArc(x1: number, y1: number, x2: number, y2: number, steps = 9, jitter = 22) {
+function buildArc(x1: number, y1: number, x2: number, y2: number, steps = 10, jitter = 24) {
   const pts: Array<{ x: number; y: number }> = [{ x: x1, y: y1 }];
   for (let i = 1; i < steps; i++) {
     const t = i / steps;
@@ -65,19 +86,34 @@ function buildArc(x1: number, y1: number, x2: number, y2: number, steps = 9, jit
   return pts;
 }
 
+function buildPlasmaBolt(x1: number, y1: number, x2: number, y2: number, color: string): StageBolt {
+  const pts = buildArc(x1, y1, x2, y2, 11, 26);
+  const branches: Array<Array<{ x: number; y: number }>> = [];
+  for (let i = 2; i < pts.length - 2; i += 3) {
+    const p = pts[i];
+    const angle = Math.atan2(y2 - y1, x2 - x1) + (Math.random() < 0.5 ? 0.65 : -0.65);
+    const len = 32 + Math.random() * 44;
+    branches.push(buildArc(p.x, p.y, p.x + Math.cos(angle) * len, p.y + Math.sin(angle) * len, 4, 10));
+  }
+  return { pts, branches, color, life: 1 };
+}
+
 export const RoarStageVfxOverlay: React.FC<RoarStageVfxOverlayProps> = ({
   quality,
   musicActive,
   accentColor = '#C6A667',
   containerRef,
+  bossMode = false,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const qualityRef = useRef(quality);
   const musicActiveRef = useRef(musicActive);
   const accentRef = useRef(accentColor);
+  const bossModeRef = useRef(bossMode);
   qualityRef.current = quality;
   musicActiveRef.current = musicActive;
   accentRef.current = accentColor;
+  bossModeRef.current = bossMode;
 
   useEffect(() => {
     if (quality === 'minimal') return;
@@ -88,7 +124,8 @@ export const RoarStageVfxOverlay: React.FC<RoarStageVfxOverlayProps> = ({
 
     let width = 320;
     let height = 320;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    // Ultra Retina crispness up to 3x DPR
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
 
     const resize = () => {
       const parent = canvas.parentElement;
@@ -107,91 +144,114 @@ export const RoarStageVfxOverlay: React.FC<RoarStageVfxOverlayProps> = ({
     const waves: StageShockwave[] = [];
     const bolts: StageBolt[] = [];
     const motes: AmbientMote[] = [];
+    const cometTrail: CometPoint[] = [];
+    const callouts: FloatingCallout[] = [];
+
     let flashAlpha = 0;
     let flashColor = '#FDE047';
     let smoothedBass = 0;
+    let shakePower = 0;
+    let sunburstAlpha = 0;
+    let sunburstAngle = 0;
+    let sunburstColor = '#FDE047';
 
     // Seed gentle edge-framed aurora fireflies for Ultra HD+ mode
-    const motePalette = ['rgba(253,224,71,0.55)', 'rgba(52,211,153,0.48)', 'rgba(198,166,103,0.55)', 'rgba(56,189,248,0.42)'];
-    for (let i = 0; i < 20; i++) {
+    const motePalette = ['rgba(253,224,71,0.58)', 'rgba(52,211,153,0.5)', 'rgba(198,166,103,0.58)', 'rgba(56,189,248,0.46)'];
+    for (let i = 0; i < 24; i++) {
       const edgeSide = i % 2 === 0;
       motes.push({
         x: edgeSide ? (Math.random() < 0.5 ? Math.random() * 68 : width - Math.random() * 68) : Math.random() * width,
         y: Math.random() * height,
-        r: 1.5 + Math.random() * 3.4,
-        vx: (Math.random() - 0.5) * 0.25,
-        vy: -0.18 - Math.random() * 0.35,
+        r: 1.5 + Math.random() * 3.2,
+        vx: (Math.random() - 0.5) * 0.28,
+        vy: -0.2 - Math.random() * 0.38,
         phase: Math.random() * Math.PI * 2,
         color: motePalette[i % motePalette.length],
       });
     }
 
+    const spawnCallout = (text: string, x: number, y: number, color: string, scale = 1) => {
+      if (!text) return;
+      callouts.push({
+        text: text.toUpperCase(),
+        x: Math.max(76, Math.min(width - 76, x)),
+        y: Math.max(48, Math.min(height - 48, y)),
+        vy: -1.15,
+        color,
+        life: 1,
+        scale,
+      });
+      if (callouts.length > 6) callouts.shift();
+    };
+
     const spawnBurst = (cx: number, cy: number, count: number, colors: string[], speedMul = 1, includeRibbons = false) => {
       for (let i = 0; i < count; i++) {
         const a = Math.random() * Math.PI * 2;
-        const spd = (1.6 + Math.random() * 5.8) * speedMul;
+        const spd = (1.8 + Math.random() * 6.2) * speedMul;
         sparks.push({
           x: cx + (Math.random() - 0.5) * 14,
           y: cy + (Math.random() - 0.5) * 14,
           vx: Math.cos(a) * spd,
-          vy: Math.sin(a) * spd - (includeRibbons ? 2.4 : 1.1),
-          size: includeRibbons && i % 3 === 0 ? 4.5 + Math.random() * 3.5 : 2 + Math.random() * 3.6,
+          vy: Math.sin(a) * spd - (includeRibbons ? 2.6 : 1.15),
+          size: includeRibbons && i % 3 === 0 ? 5 + Math.random() * 3.8 : 2 + Math.random() * 3.6,
           color: colors[i % colors.length],
           life: 1,
-          decay: includeRibbons ? 0.012 + Math.random() * 0.01 : 0.022 + Math.random() * 0.018,
+          decay: includeRibbons ? 0.011 + Math.random() * 0.009 : 0.022 + Math.random() * 0.017,
           kind: includeRibbons && i % 3 === 0 ? 'ribbon' : i % 3 === 0 ? 'star' : 'spark',
           rot: Math.random() * Math.PI * 2,
-          vrot: (Math.random() - 0.5) * 0.25,
+          vrot: (Math.random() - 0.5) * 0.28,
+          tilt: Math.random() * Math.PI * 2,
+          vtilt: 0.14 + Math.random() * 0.22,
         });
       }
-      if (sparks.length > 220) sparks.splice(0, sparks.length - 220);
+      if (sparks.length > 260) sparks.splice(0, sparks.length - 260);
     };
 
     const handleVfx = (evt: StageVfxEvent) => {
       if (qualityRef.current === 'minimal') return;
       const isUltra = qualityRef.current === 'ultra';
-      const intensity = Math.max(0.6, Math.min(1.8, evt.intensity || 1));
+      const intensity = Math.max(0.6, Math.min(1.85, evt.intensity || 1));
       const c = evt.color || accentRef.current;
 
       if (evt.type === 'victory') {
         const spots = [
-          [width * 0.22, height * 0.24],
-          [width * 0.78, height * 0.22],
-          [width * 0.5, height * 0.34],
+          [width * 0.2, height * 0.24],
+          [width * 0.8, height * 0.22],
+          [width * 0.5, height * 0.32],
         ];
         spots.forEach(([sx, sy], idx) => {
           waves.push({
             x: sx,
             y: sy,
             r: 8,
-            maxR: 130 * intensity,
+            maxR: 145 * intensity,
             color: VICTORY_COLORS[idx % VICTORY_COLORS.length],
             life: 1,
-            width: 5.5,
+            width: 5.8,
           });
-          spawnBurst(sx, sy, isUltra ? 34 : 20, VICTORY_COLORS, 1.2, true);
+          spawnBurst(sx, sy, isUltra ? 38 : 22, VICTORY_COLORS, 1.25, true);
         });
-        flashAlpha = Math.max(flashAlpha, 0.2);
+        sunburstAlpha = Math.max(sunburstAlpha, 0.34);
+        sunburstColor = '#FDE047';
+        shakePower = Math.max(shakePower, isUltra ? 6.5 : 3.5);
+        flashAlpha = Math.max(flashAlpha, 0.22);
         flashColor = '#FDE047';
+        spawnCallout(evt.label || 'STAGE CLEAR!', width * 0.5, height * 0.36, '#FDE047', 1.22);
         return;
       }
 
       if (evt.type === 'lightning') {
-        bolts.push({
-          pts: buildArc(width * 0.04, height * 0.14, width * 0.96, height * 0.24, 10, 26),
-          color: c,
-          life: 1,
-        });
+        bolts.push(buildPlasmaBolt(width * 0.04, height * 0.14, width * 0.96, height * 0.24, c));
         if (isUltra) {
-          bolts.push({
-            pts: buildArc(width * 0.95, height * 0.72, width * 0.08, height * 0.84, 8, 20),
-            color: '#FDE047',
-            life: 0.9,
-          });
+          bolts.push(buildPlasmaBolt(width * 0.95, height * 0.72, width * 0.08, height * 0.84, '#FDE047'));
         }
-        spawnBurst(width * 0.5, height * 0.22, isUltra ? 22 : 12, ['#FFFFFF', c, '#FDE047'], 1.15);
-        flashAlpha = Math.max(flashAlpha, 0.16);
+        spawnBurst(width * 0.5, height * 0.22, isUltra ? 26 : 14, ['#FFFFFF', c, '#FDE047'], 1.2);
+        shakePower = Math.max(shakePower, isUltra ? 5.5 * intensity : 3);
+        flashAlpha = Math.max(flashAlpha, 0.17);
         flashColor = c;
+        if (evt.label) {
+          spawnCallout(evt.label, width * 0.5, height * 0.28, c, 1.08);
+        }
         return;
       }
 
@@ -199,48 +259,117 @@ export const RoarStageVfxOverlay: React.FC<RoarStageVfxOverlayProps> = ({
         const cx = width * (0.35 + Math.random() * 0.3);
         const cy = height * (0.35 + Math.random() * 0.3);
         waves.push(
-          { x: cx, y: cy, r: 10, maxR: 155 * intensity, color: c, life: 1, width: 6.5 },
-          { x: cx, y: cy, r: 4, maxR: 105 * intensity, color: '#FEF08A', life: 0.9, width: 3.5 }
+          { x: cx, y: cy, r: 10, maxR: 165 * intensity, color: c, life: 1, width: 7 },
+          { x: cx, y: cy, r: 4, maxR: 110 * intensity, color: '#FEF08A', life: 0.92, width: 3.8 }
         );
-        spawnBurst(cx, cy, isUltra ? 30 : 16, ['#FFFFFF', '#FEF08A', c, '#EF4444'], 1.25);
-        flashAlpha = Math.max(flashAlpha, evt.type === 'boss' ? 0.18 : 0.14);
+        spawnBurst(cx, cy, isUltra ? 34 : 18, ['#FFFFFF', '#FEF08A', c, '#EF4444'], 1.3);
+        shakePower = Math.max(shakePower, isUltra ? 8.5 * intensity : 4.5);
+        if (evt.type === 'boss') {
+          sunburstAlpha = Math.max(sunburstAlpha, 0.26);
+          sunburstColor = '#EF4444';
+          spawnCallout(evt.label || 'BOSS WAVE!', width * 0.5, height * 0.3, '#FCA5A5', 1.24);
+        } else if (evt.label) {
+          spawnCallout(evt.label, cx, cy - 18, c, 1.05);
+        }
+        flashAlpha = Math.max(flashAlpha, evt.type === 'boss' ? 0.2 : 0.15);
         flashColor = c;
         return;
       }
 
       // combo / impact
       const cx = width * (0.25 + Math.random() * 0.5);
-      const cy = height * (0.22 + Math.random() * 0.45);
-      waves.push({ x: cx, y: cy, r: 8, maxR: 88 * intensity, color: c, life: 0.9, width: 3.8 });
-      spawnBurst(cx, cy, isUltra ? 16 : 9, ['#FFFFFF', c, '#FDE047'], 0.95);
+      const cy = height * (0.24 + Math.random() * 0.42);
+      waves.push({ x: cx, y: cy, r: 8, maxR: 94 * intensity, color: c, life: 0.92, width: 4 });
+      spawnBurst(cx, cy, isUltra ? 18 : 10, ['#FFFFFF', c, '#FDE047'], 1.0);
+      if (intensity >= 1.05) {
+        shakePower = Math.max(shakePower, isUltra ? 3.5 : 2);
+      }
+      if (evt.label) {
+        spawnCallout(evt.label, cx, cy - 14, c, 0.96);
+      }
     };
 
     const unsub = gameSound.onVfxEvent(handleVfx);
 
-    // Passive tactile micro-spark on stage click/tap in Ultra HD+ mode
+    // Passive tactile micro-spark on tap + glowing comet swipe trail on pointermove in Ultra HD+ mode
     const hostEl = containerRef?.current || canvas.parentElement;
+    let lastTrailAt = 0;
     const onPointerDown = (e: PointerEvent) => {
       if (qualityRef.current !== 'ultra') return;
       const rect = canvas.getBoundingClientRect();
       const x = e.clientX - rect.left;
       const y = e.clientY - rect.top;
       if (x < 0 || y < 0 || x > rect.width || y > rect.height) return;
-      spawnBurst(x, y, 7, ['#FFFFFF', accentRef.current, '#FDE047'], 0.58);
-      waves.push({ x, y, r: 4, maxR: 34, color: accentRef.current, life: 0.65, width: 2 });
+      spawnBurst(x, y, 8, ['#FFFFFF', accentRef.current, '#FDE047'], 0.62);
+      waves.push({ x, y, r: 4, maxR: 36, color: accentRef.current, life: 0.68, width: 2.2 });
+    };
+    const onPointerMove = (e: PointerEvent) => {
+      if (qualityRef.current !== 'ultra') return;
+      if (e.buttons === 0 && e.pointerType === 'mouse') return; // active drag / touch swipe
+      const now = performance.now();
+      if (now - lastTrailAt < 18) return;
+      lastTrailAt = now;
+      const rect = canvas.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+      if (x < 0 || y < 0 || x > rect.width || y > rect.height) return;
+      cometTrail.push({ x, y, life: 1, color: bossModeRef.current ? '#FB923C' : accentRef.current });
+      if (cometTrail.length > 26) cometTrail.shift();
     };
     hostEl?.addEventListener('pointerdown', onPointerDown, { passive: true });
+    hostEl?.addEventListener('pointermove', onPointerMove, { passive: true });
 
     let raf = 0;
     const render = () => {
       ctx.clearRect(0, 0, width, height);
 
+      // Apply GPU-accelerated screen shake to stage container on heavy impacts/Boss/Victory
+      if (hostEl) {
+        if (shakePower > 0.25) {
+          const dx = (Math.random() - 0.5) * shakePower * 2;
+          const dy = (Math.random() - 0.5) * shakePower * 2;
+          hostEl.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)`;
+          shakePower *= 0.82;
+        } else if (shakePower > 0) {
+          shakePower = 0;
+          hostEl.style.transform = '';
+        }
+      }
+
       const isUltra = qualityRef.current === 'ultra';
+      const isBoss = bossModeRef.current;
       const energy = gameSound.getAudioEnergy();
       smoothedBass += (energy.bass - smoothedBass) * 0.22;
 
-      // 1. Live Beat-Reactive Edge Luminescence & Ambient Fireflies (Ultra HD+ mode)
+      // 0. Rotating God-Ray Sunburst (Victory / Boss Alert)
+      if (sunburstAlpha > 0.01) {
+        sunburstAngle += 0.012;
+        ctx.save();
+        ctx.translate(width * 0.5, height * 0.42);
+        ctx.rotate(sunburstAngle);
+        ctx.globalAlpha = sunburstAlpha;
+        const rayCount = 12;
+        const maxRadius = Math.hypot(width, height) * 0.65;
+        for (let r = 0; r < rayCount; r++) {
+          const a0 = (r / rayCount) * Math.PI * 2;
+          const a1 = a0 + (Math.PI / rayCount) * 0.72;
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.arc(0, 0, maxRadius, a0, a1);
+          ctx.closePath();
+          const grad = ctx.createRadialGradient(0, 0, 10, 0, 0, maxRadius);
+          grad.addColorStop(0, sunburstColor);
+          grad.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = grad;
+          ctx.fill();
+        }
+        ctx.restore();
+        sunburstAlpha *= 0.955;
+      }
+
+      // 1. Live Beat-Reactive Edge Luminescence, Dual Audio Visualizer Rails & Ambient Fireflies
       if (isUltra) {
-        const glowStrength = musicActiveRef.current ? 0.08 + smoothedBass * 0.22 : 0.045;
+        const glowStrength = (musicActiveRef.current ? 0.085 + smoothedBass * 0.22 : 0.05) + (isBoss ? 0.08 : 0);
         const edgeGrad = ctx.createRadialGradient(
           width * 0.5,
           height * 0.5,
@@ -250,43 +379,82 @@ export const RoarStageVfxOverlay: React.FC<RoarStageVfxOverlayProps> = ({
           Math.max(width, height) * 0.72
         );
         edgeGrad.addColorStop(0, 'rgba(0,0,0,0)');
-        edgeGrad.addColorStop(0.78, 'rgba(0,85,43,0.03)');
-        edgeGrad.addColorStop(1, `rgba(198,166,103,${glowStrength.toFixed(3)})`);
+        edgeGrad.addColorStop(0.76, isBoss ? 'rgba(239,68,68,0.06)' : 'rgba(0,85,43,0.03)');
+        edgeGrad.addColorStop(
+          1,
+          isBoss
+            ? `rgba(245,158,11,${Math.min(0.45, glowStrength).toFixed(3)})`
+            : `rgba(198,166,103,${glowStrength.toFixed(3)})`
+        );
         ctx.fillStyle = edgeGrad;
         ctx.fillRect(0, 0, width, height);
 
-        // Subtle live audio visualizer rail at very top edge when DJ music plays
-        if (musicActiveRef.current && smoothedBass > 0.02) {
-          const barCount = 24;
+        // Dual Top + Bottom live audio visualizer rails synced to active game theme or 8-channel DJ
+        if (musicActiveRef.current && smoothedBass > 0.015) {
+          const barCount = 28;
           const bw = width / barCount;
           for (let i = 0; i < barCount; i++) {
             const sym = Math.abs(i - barCount / 2) / (barCount / 2);
-            const h = Math.max(1.5, (1 - sym * 0.55) * (energy.bass * 12 + energy.mid * 8 + energy.treble * 6));
-            ctx.fillStyle = i % 2 === 0 ? accentRef.current : '#34D399';
-            ctx.globalAlpha = 0.42;
+            const h = Math.max(1.5, (1 - sym * 0.52) * (energy.bass * 13 + energy.mid * 8 + energy.treble * 6));
+            ctx.fillStyle = isBoss
+              ? i % 2 === 0
+                ? '#F59E0B'
+                : '#EF4444'
+              : i % 2 === 0
+              ? accentRef.current
+              : '#34D399';
+            ctx.globalAlpha = 0.44;
             ctx.fillRect(i * bw + 1, 0, Math.max(1, bw - 2), h);
+            ctx.globalAlpha = 0.34;
+            ctx.fillRect(i * bw + 1, height - h * 0.85, Math.max(1, bw - 2), h * 0.85);
           }
           ctx.globalAlpha = 1;
         }
 
         // Drifting golden aurora motes along stage margins
         for (const m of motes) {
-          m.phase += 0.024 + smoothedBass * 0.04;
-          m.x += m.vx + Math.sin(m.phase) * 0.2;
-          m.y += m.vy - smoothedBass * 0.45;
+          m.phase += 0.025 + smoothedBass * 0.045;
+          m.x += m.vx + Math.sin(m.phase) * 0.22;
+          m.y += m.vy - smoothedBass * 0.48;
           if (m.y < -12) {
             m.y = height + 10;
-            m.x = Math.random() < 0.7 ? (Math.random() < 0.5 ? Math.random() * 54 : width - Math.random() * 54) : Math.random() * width;
+            m.x = Math.random() < 0.72 ? (Math.random() < 0.5 ? Math.random() * 54 : width - Math.random() * 54) : Math.random() * width;
           }
-          const alpha = 0.25 + Math.sin(m.phase) * 0.2 + smoothedBass * 0.25;
+          const alpha = 0.26 + Math.sin(m.phase) * 0.2 + smoothedBass * 0.26;
           ctx.save();
-          ctx.globalAlpha = Math.max(0.08, Math.min(0.85, alpha));
-          ctx.fillStyle = m.color;
+          ctx.globalAlpha = Math.max(0.08, Math.min(0.88, alpha));
+          ctx.fillStyle = isBoss ? 'rgba(251,146,60,0.65)' : m.color;
           ctx.beginPath();
-          ctx.arc(m.x, m.y, m.r * (1 + smoothedBass * 0.45), 0, Math.PI * 2);
+          ctx.arc(m.x, m.y, m.r * (1 + smoothedBass * 0.48), 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
         }
+      }
+
+      // 1b. Glowing Comet Pointer/Swipe Trail
+      if (cometTrail.length > 1) {
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        for (let i = 1; i < cometTrail.length; i++) {
+          const prev = cometTrail[i - 1];
+          const cur = cometTrail[i];
+          const t = i / cometTrail.length;
+          ctx.globalAlpha = Math.max(0, cur.life * t * 0.78);
+          ctx.strokeStyle = cur.color;
+          ctx.shadowColor = cur.color;
+          ctx.shadowBlur = 10;
+          ctx.lineWidth = Math.max(1.2, t * 5.2);
+          ctx.beginPath();
+          ctx.moveTo(prev.x, prev.y);
+          ctx.lineTo(cur.x, cur.y);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+      for (let i = cometTrail.length - 1; i >= 0; i--) {
+        cometTrail[i].life -= 0.075;
+        if (cometTrail[i].life <= 0.02) cometTrail.splice(i, 1);
       }
 
       // 2. Shockwaves
@@ -310,10 +478,10 @@ export const RoarStageVfxOverlay: React.FC<RoarStageVfxOverlayProps> = ({
         ctx.restore();
       }
 
-      // 3. Electric Lightning Arcs
+      // 3. Multi-branching Plasma Lightning Arcs
       for (let i = bolts.length - 1; i >= 0; i--) {
         const b = bolts[i];
-        b.life -= 0.07;
+        b.life -= 0.068;
         if (b.life <= 0.02) {
           bolts.splice(i, 1);
           continue;
@@ -324,25 +492,38 @@ export const RoarStageVfxOverlay: React.FC<RoarStageVfxOverlayProps> = ({
         ctx.lineJoin = 'round';
         ctx.strokeStyle = b.color;
         ctx.shadowColor = b.color;
-        ctx.shadowBlur = 18;
-        ctx.lineWidth = 5;
+        ctx.shadowBlur = 20;
+        ctx.lineWidth = 5.2;
         ctx.beginPath();
         b.pts.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
         ctx.stroke();
+
+        // Secondary lightning forks
+        ctx.lineWidth = 2.4;
+        for (const br of b.branches) {
+          ctx.beginPath();
+          br.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+          ctx.stroke();
+        }
+
+        // Hot white plasma core
         ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 1.8;
+        ctx.lineWidth = 1.9;
+        ctx.beginPath();
+        b.pts.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
         ctx.stroke();
         ctx.restore();
       }
 
-      // 4. Sparks, Stars & Confetti Ribbons
+      // 4. Sparks, Stars & 3D Tumbling Metallic Confetti Ribbons
       for (let i = sparks.length - 1; i >= 0; i--) {
         const p = sparks[i];
         p.x += p.vx;
         p.y += p.vy;
         p.vx *= 0.97;
-        p.vy += p.kind === 'ribbon' ? 0.12 : 0.16;
+        p.vy += p.kind === 'ribbon' ? 0.11 : 0.16;
         p.rot += p.vrot;
+        p.tilt += p.vtilt;
         p.life -= p.decay;
         if (p.life <= 0.02) {
           sparks.splice(i, 1);
@@ -354,9 +535,14 @@ export const RoarStageVfxOverlay: React.FC<RoarStageVfxOverlayProps> = ({
         ctx.rotate(p.rot);
         ctx.fillStyle = p.color;
         if (p.kind === 'ribbon') {
-          ctx.fillRect(-p.size, -p.size * 0.4, p.size * 2, p.size * 0.8);
+          // 3D tumbling foil scale along Y axis
+          const tumble = Math.cos(p.tilt);
+          ctx.scale(1, Math.max(0.18, Math.abs(tumble)));
+          ctx.fillRect(-p.size, -p.size * 0.45, p.size * 2, p.size * 0.9);
+          ctx.fillStyle = 'rgba(255,255,255,0.35)';
+          ctx.fillRect(-p.size * 0.4, -p.size * 0.45, p.size * 0.8, p.size * 0.9);
         } else if (p.kind === 'star') {
-          const s = p.size * 1.45;
+          const s = p.size * 1.48;
           ctx.beginPath();
           ctx.moveTo(0, -s);
           ctx.lineTo(s * 0.28, -s * 0.28);
@@ -373,6 +559,34 @@ export const RoarStageVfxOverlay: React.FC<RoarStageVfxOverlayProps> = ({
           ctx.arc(0, 0, p.size, 0, Math.PI * 2);
           ctx.fill();
         }
+        ctx.restore();
+      }
+
+      // 4b. Floating Dynamic Combo / Boss / Victory Callout Text
+      for (let i = callouts.length - 1; i >= 0; i--) {
+        const co = callouts[i];
+        co.y += co.vy;
+        co.vy *= 0.96;
+        co.life -= 0.02;
+        if (co.life <= 0.02) {
+          callouts.splice(i, 1);
+          continue;
+        }
+        ctx.save();
+        const popScale = co.life > 0.82 ? 0.72 + ((1 - co.life) / 0.18) * 0.38 : 1;
+        ctx.globalAlpha = Math.min(1, co.life * 1.4);
+        ctx.translate(co.x, co.y);
+        ctx.scale(co.scale * popScale, co.scale * popScale);
+        ctx.font = '900 18px system-ui, -apple-system, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineWidth = 4.5;
+        ctx.strokeStyle = 'rgba(7, 23, 16, 0.92)';
+        ctx.shadowColor = co.color;
+        ctx.shadowBlur = 16;
+        ctx.strokeText(co.text, 0, 0);
+        ctx.fillStyle = co.color;
+        ctx.fillText(co.text, 0, 0);
         ctx.restore();
       }
 
@@ -395,8 +609,10 @@ export const RoarStageVfxOverlay: React.FC<RoarStageVfxOverlayProps> = ({
 
     return () => {
       window.cancelAnimationFrame(raf);
+      if (hostEl) hostEl.style.transform = '';
       unsub();
       hostEl?.removeEventListener('pointerdown', onPointerDown);
+      hostEl?.removeEventListener('pointermove', onPointerMove);
       ro?.disconnect();
     };
   }, [quality, containerRef]);

@@ -1,4 +1,8 @@
 import { HapticIntensity, MusicStyle } from '../types/game';
+import {
+  ensureLoudspeakerAudioSession,
+  registerLoudspeakerContext,
+} from '../../../lib/mobileLoudspeakerAudio';
 
 /**
  * Procedural Web Audio API Sound Effects + Dual BGM (Upbeat 126 BPM Synth-Pop & Chill 84 BPM Lo-Fi) + Haptics.
@@ -87,6 +91,7 @@ class SoundEngine {
 
   private initContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
+    ensureLoudspeakerAudioSession();
     if (!this.ctx) {
       const AudioCtx =
         window.AudioContext ||
@@ -118,9 +123,11 @@ class SoundEngine {
       for (let i = 0; i < len; i++) {
         ch[i] = Math.random() * 2 - 1;
       }
+      registerLoudspeakerContext(this.ctx);
     }
 
-    if (this.ctx.state === 'suspended') {
+    const state = this.ctx.state as AudioContextState | 'interrupted';
+    if (state === 'suspended' || state === 'interrupted') {
       this.ctx.resume().catch(() => {});
     }
     return this.ctx;
@@ -214,6 +221,7 @@ class SoundEngine {
 
   /** Called on first user gesture to unlock AudioContext and kick off upbeat BGM */
   public unlockAudio(): void {
+    ensureLoudspeakerAudioSession(true);
     const ctx = this.initContext();
     if (!ctx) return;
     if (this.musicEnabled && !this.bgmRunning && !this.bgmPausedByVisibility) {

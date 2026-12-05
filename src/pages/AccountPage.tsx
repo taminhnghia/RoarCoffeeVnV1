@@ -7,12 +7,14 @@ import { localizeLedgerEntry, localizeOrderStatus, localizePaymentStatus, locali
 import { MembershipTierVisualizer } from '../components/MembershipTierVisualizer';
 import { LoyaltyTierProgressCard } from '../components/LoyaltyTierProgressCard';
 import { DailyCheckinGame } from '../components/DailyCheckinGame';
+import { RoarDailyQuestPassport } from '../components/RoarDailyQuestPassport';
 import { MyTastingNotebook } from '../components/MyTastingNotebook';
 import { PersonalizedPicksSection } from '../components/PersonalizedPicksSection';
 import { MediaImage } from '../components/MediaImage';
 import { getPromoVoucherImage } from '../lib/media';
 import { getTierDisplayName, normalizeMembershipTierName } from '../lib/membershipTiers';
 import { printOrderInvoice } from '../lib/printDocuments';
+import { fetchProductsWithFallback } from '../lib/staticFallback';
 import { VndInput } from '../components/VndInput';
 import { ReferralMilestoneBar } from '../components/ReferralMilestoneBar';
 import { ReferralMilestonePanel } from '../components/ReferralMilestonePanel';
@@ -46,6 +48,7 @@ import { PostSaleNpsWidget } from '../components/PostSaleNpsWidget';
 import { BeanDepletionTracker } from '../components/BeanDepletionTracker';
 import { RmaTicketCenter } from '../components/RmaTicketCenter';
 import { SubscriptionSelfServicePanel } from '../components/SubscriptionSelfServicePanel';
+import { MemberAvatarUploader } from '../components/MemberAvatar';
 
 export const AccountPage: React.FC = () => {
   const { lang, t, localePath } = useI18n();
@@ -119,6 +122,8 @@ export const AccountPage: React.FC = () => {
   // Profile edit state
   const [editName, setEditName] = useState('');
   const [editPhone, setEditPhone] = useState('');
+  const [editCity, setEditCity] = useState('');
+  const [editBio, setEditBio] = useState('');
   const [newAddressLabel, setNewAddressLabel] = useState('');
   const [newAddressLine, setNewAddressLine] = useState('');
   const [currPass, setCurrPass] = useState('');
@@ -409,6 +414,8 @@ export const AccountPage: React.FC = () => {
       setDash(d);
       setEditName(d.user.full_name || '');
       setEditPhone(d.user.phone || '');
+      setEditCity(d.user.city || '');
+      setEditBio(d.user.bio || '');
     }
     apiFetch('/api/account/referral')
       .then((r) => (r.ok ? r.json() : null))
@@ -685,7 +692,7 @@ export const AccountPage: React.FC = () => {
     const res = await apiFetch('/api/account/profile', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ fullName: editName, phone: editPhone }),
+      body: JSON.stringify({ fullName: editName, phone: editPhone, city: editCity, bio: editBio }),
     });
     if (res.ok) {
       await refreshUser();
@@ -786,22 +793,87 @@ export const AccountPage: React.FC = () => {
     showToast(t('Đã ghi nhận yêu cầu xóa tài khoản', 'Account deletion request recorded'));
   };
 
-  const reorder = (order: any) => {
-    for (const item of order.items || []) {
-      addToCart({
-        productId: item.product_id,
-        slug: item.product_slug || item.sku.toLowerCase(),
-        sku: item.sku,
-        nameVi: item.product_name_vi,
-        nameEn: item.product_name_en,
-        variantLabel: item.variant_label,
-        unitPriceVnd: item.unit_price_vnd,
-        unitPriceUsd: Number((item.unit_price_vnd / vcbRate).toFixed(2)),
-        quantity: item.quantity,
-        imageKey: item.product_image_key || 'product_robusta_house',
-      });
+  const reorder = async (order: any) => {
+    const orderItems = Array.isArray(order?.items) ? order.items : [];
+    if (orderItems.length === 0) return;
+
+    let liveProducts: any[] = [];
+    try {
+      liveProducts = await fetchProductsWithFallback(new URLSearchParams());
+    } catch {
+      liveProducts = [];
     }
-    showToast(t('Đã thêm lại sản phẩm từ đơn hàng vào giỏ', 'Items added back to cart'));
+
+    let addedCount = 0;
+    const skippedNames: string[] = [];
+
+    for (const item of orderItems) {
+      const liveProd = liveProducts.find(
+        (p) => p.id === item.product_id || p.sku === item.sku || p.slug === item.product_slug
+      );
+      if (liveProd) {
+        const matchedVar = Array.isArray(liveProd.variants)
+          ? liveProd.variants.find(
+              (v: any) => v.sku === item.sku || v.label === item.variant_label
+            ) || liveProd.variants[0]
+          : null;
+        const availStock =
+          typeof matchedVar?.stock === 'number' ? matchedVar.stock : Number(liveProd.inventory || 0);
+        if (liveProd.status !== 'active' || (liveProd.category !== 'gift_voucher' && availStock <= 0)) {
+          skippedNames.push(lang === 'vi' ? item.product_name_vi : item.product_name_en);
+          continue;
+        }
+        const unitVnd = matchedVar?.priceVnd || liveProd.price_vnd || item.unit_price_vnd;
+        const unitUsd = matchedVar?.priceUsd || liveProd.price_usd || Number((unitVnd / vcbRate).toFixed(2));
+        addToCart({
+          productId: liveProd.id,
+          slug: liveProd.slug,
+          sku: matchedVar?.sku || liveProd.sku,
+          nameVi: liveProd.name_vi,
+          nameEn: liveProd.name_en,
+          variantLabel: matchedVar?.label || item.variant_label,
+          unitPriceVnd: unitVnd,
+          unitPriceUsd: unitUsd,
+          baseUnitPriceVnd: unitVnd,
+          baseUnitPriceUsd: unitUsd,
+          category: liveProd.category,
+          quantity: Math.min(Math.max(1, Number(item.quantity || 1)), availStock > 0 ? availStock : 99),
+          imageKey: matchedVar?.imageKey || liveProd.image_key || item.product_image_key || 'product_robusta_house',
+        });
+        addedCount += 1;
+      } else {
+        addToCart({
+          productId: item.product_id,
+          slug: item.product_slug || item.sku.toLowerCase(),
+          sku: item.sku,
+          nameVi: item.product_name_vi,
+          nameEn: item.product_name_en,
+          variantLabel: item.variant_label,
+          unitPriceVnd: item.unit_price_vnd,
+          unitPriceUsd: Number((item.unit_price_vnd / vcbRate).toFixed(2)),
+          baseUnitPriceVnd: item.unit_price_vnd,
+          baseUnitPriceUsd: Number((item.unit_price_vnd / vcbRate).toFixed(2)),
+          quantity: item.quantity,
+          imageKey: item.product_image_key || 'product_robusta_house',
+        });
+        addedCount += 1;
+      }
+    }
+
+    if (addedCount > 0 && skippedNames.length > 0) {
+      showToast(
+        t(
+          `Đã thêm ${addedCount} sản phẩm còn hàng vào giỏ (bỏ qua ${skippedNames.length} món đang hết kho).`,
+          `Added ${addedCount} in-stock items (skipped ${skippedNames.length} out-of-stock).`
+        )
+      );
+      setCartOpen(true);
+    } else if (addedCount > 0) {
+      showToast(t(`Đã kiểm tra tồn kho và thêm lại ${addedCount} sản phẩm vào giỏ!`, `Verified stock and added ${addedCount} items back to cart!`));
+      setCartOpen(true);
+    } else {
+      showToast(t('Các sản phẩm trong đơn này hiện đang tạm hết hàng.', 'Items from this order are currently out of stock.'));
+    }
   };
 
   const requestOrderAction = async (orderNumber: string, action: 'cancel' | 'return') => {
@@ -2581,6 +2653,8 @@ export const AccountPage: React.FC = () => {
             }}
           />
 
+          <RoarDailyQuestPassport />
+
           {/* Mini-Game Arena CTA & Won Gifts / Vouchers */}
           <div className="bg-white dark:bg-[#16221C] rounded-xl border border-[#202020]/10 dark:border-white/10 p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -2844,16 +2918,28 @@ export const AccountPage: React.FC = () => {
       )}
 
       {tab === 'profile' && dash && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+        <div className="space-y-6">
+          <MemberAvatarUploader onUpdated={() => loadDashboard()} />
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
           <form onSubmit={saveProfile} className="bg-white dark:bg-[#16221C] rounded-xl border border-[#202020]/10 dark:border-white/10 p-6 space-y-4 text-sm">
-            <h2 className="text-lg font-bold">{t('Thông tin cá nhân', 'Personal Information')}</h2>
+            <h2 className="text-lg font-bold">{t('Thông tin cá nhân & Hồ sơ cộng đồng', 'Personal & Community Profile')}</h2>
             <div>
               <label className="block text-xs font-medium mb-1">{t('Họ và tên', 'Full Name')}</label>
               <input type="text" required value={editName} onChange={(e) => setEditName(e.target.value)} className="w-full border border-[#202020]/15 dark:border-white/15 dark:bg-[#0E1512] rounded px-3 py-2" />
             </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium mb-1">{t('Số điện thoại', 'Phone')}</label>
+                <input type="tel" value={editPhone} onChange={(e) => setEditPhone(e.target.value)} className="w-full border border-[#202020]/15 dark:border-white/15 dark:bg-[#0E1512] rounded px-3 py-2" />
+              </div>
+              <div>
+                <label className="block text-xs font-medium mb-1">{t('Tỉnh / Thành phố', 'City')}</label>
+                <input type="text" value={editCity} onChange={(e) => setEditCity(e.target.value)} placeholder="TP. Hồ Chí Minh" className="w-full border border-[#202020]/15 dark:border-white/15 dark:bg-[#0E1512] rounded px-3 py-2" />
+              </div>
+            </div>
             <div>
-              <label className="block text-xs font-medium mb-1">{t('Số điện thoại', 'Phone')}</label>
-              <input type="tel" value={editPhone} onChange={(e) => setEditPhone(e.target.value)} className="w-full border border-[#202020]/15 dark:border-white/15 dark:bg-[#0E1512] rounded px-3 py-2" />
+              <label className="block text-xs font-medium mb-1">{t('Giới thiệu ngắn (hiển thị trên hồ sơ cộng đồng)', 'Short Bio (shown on public community profile)')}</label>
+              <textarea rows={2} value={editBio} onChange={(e) => setEditBio(e.target.value)} placeholder={t('VD: Tín đồ Phin Robusta Honey S18 & Pour-Over Cầu Đất...', 'e.g. Phin Robusta Honey S18 & Cau Dat Pour-Over enthusiast...')} className="w-full border border-[#202020]/15 dark:border-white/15 dark:bg-[#0E1512] rounded px-3 py-2 text-xs" />
             </div>
             <button type="submit" className="px-5 py-2 bg-[#00552B] text-white text-xs font-semibold rounded cursor-pointer">
               {t('Lưu thay đổi', 'Save Profile')}
@@ -3238,6 +3324,7 @@ export const AccountPage: React.FC = () => {
               </div>
             )}
           </div>
+        </div>
         </div>
       )}
     </div>

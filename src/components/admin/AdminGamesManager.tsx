@@ -105,6 +105,11 @@ const GAME_LABELS: Record<GameKey, string> = {
   roarsmash: 'ROAR Smash Court · Pickleball Đấu Trường',
   roarhex: 'ROAR Hexa Sort 3D · Xếp Chồng Lục Giác',
   roargalaxy: 'ROAR Astro Blaster · Chiến Cơ Thiên Hà',
+  roarsuika: 'ROAR Suika Drop · Ghép Hạt Tây Nguyên',
+  roarpenalty: 'ROAR Penalty King 3D · Đá Luân Lưu Đỉnh Cao',
+  roarnutsort: 'ROAR Nut & Cacao Sort · Rót Tầng Hạt & Cacao',
+  roardarts: 'ROAR Dart Master 501 · Phi Tiêu Hoàng Gia',
+  roarrhythmchef: 'ROAR Rhythm Chef · Đứng Quầy Cà Phê & Hạt',
 };
 
 const REWARD_TYPE_LABELS: Record<GameRewardType, string> = {

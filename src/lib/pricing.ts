@@ -233,3 +233,97 @@ export function calculateShippingFee(
   };
 }
 
+export interface RetailPackDiscountTier {
+  minQty: number;
+  maxQty: number | null;
+  discountPct: number;
+  labelVi: string;
+  labelEn: string;
+}
+
+export const RETAIL_PACK_DISCOUNT_TIERS: RetailPackDiscountTier[] = [
+  { minQty: 1, maxQty: 2, discountPct: 0, labelVi: '1–2 gói · Giá chuẩn', labelEn: '1–2 packs · Standard' },
+  { minQty: 3, maxQty: 4, discountPct: 5, labelVi: '3–4 gói · Giảm 5%', labelEn: '3–4 packs · Save 5%' },
+  { minQty: 5, maxQty: 9, discountPct: 10, labelVi: '5–9 gói · Giảm 10%', labelEn: '5–9 packs · Save 10%' },
+  { minQty: 10, maxQty: null, discountPct: 15, labelVi: '≥10 gói · Giảm 15%', labelEn: '10+ packs · Save 15%' },
+];
+
+export const RETAIL_VOLUME_DISCOUNT_CATEGORIES = new Set([
+  'roasted',
+  'drip_bag',
+  'instant',
+  'nuts_snacks_cacao',
+  'pepper',
+]);
+
+export function resolveRetailPackDiscount(
+  qty: number,
+  category?: string | null
+): {
+  eligible: boolean;
+  discountPct: number;
+  tier: RetailPackDiscountTier;
+  nextTier: RetailPackDiscountTier | null;
+} {
+  const safeQty = Math.max(1, Math.floor(Number(qty || 1)));
+  const eligible = Boolean(category && RETAIL_VOLUME_DISCOUNT_CATEGORIES.has(category));
+  if (!eligible) {
+    return {
+      eligible: false,
+      discountPct: 0,
+      tier: RETAIL_PACK_DISCOUNT_TIERS[0],
+      nextTier: null,
+    };
+  }
+  let matched = RETAIL_PACK_DISCOUNT_TIERS[0];
+  for (const t of RETAIL_PACK_DISCOUNT_TIERS) {
+    if (safeQty >= t.minQty) matched = t;
+  }
+  const nextTier = RETAIL_PACK_DISCOUNT_TIERS.find((t) => t.minQty > safeQty) || null;
+  return {
+    eligible: true,
+    discountPct: matched.discountPct,
+    tier: matched,
+    nextTier,
+  };
+}
+
+export function applyRetailPackDiscount(
+  baseUnitVnd: number,
+  baseUnitUsd: number,
+  qty: number,
+  category?: string | null
+): {
+  eligible: boolean;
+  discountPct: number;
+  unitPriceVnd: number;
+  unitPriceUsd: number;
+  savingsPerUnitVnd: number;
+  totalSavingsVnd: number;
+  tier: RetailPackDiscountTier;
+  nextTier: RetailPackDiscountTier | null;
+} {
+  const safeQty = Math.max(1, Math.floor(Number(qty || 1)));
+  const info = resolveRetailPackDiscount(safeQty, category);
+  if (!info.eligible || info.discountPct <= 0) {
+    return {
+      ...info,
+      unitPriceVnd: baseUnitVnd,
+      unitPriceUsd: baseUnitUsd,
+      savingsPerUnitVnd: 0,
+      totalSavingsVnd: 0,
+    };
+  }
+  const unitPriceVnd = Math.round((baseUnitVnd * (100 - info.discountPct)) / 100);
+  const unitPriceUsd = Number(((baseUnitUsd * (100 - info.discountPct)) / 100).toFixed(2));
+  const savingsPerUnitVnd = Math.max(0, baseUnitVnd - unitPriceVnd);
+  return {
+    ...info,
+    unitPriceVnd,
+    unitPriceUsd,
+    savingsPerUnitVnd,
+    totalSavingsVnd: savingsPerUnitVnd * safeQty,
+  };
+}
+
+

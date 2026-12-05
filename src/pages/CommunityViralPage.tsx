@@ -1,9 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
+  Activity,
   Award,
   Bell,
+  Calendar,
   CalendarCheck2,
+  Camera,
   Check,
   ChevronDown,
   Coffee,
@@ -13,6 +16,7 @@ import {
   Gavel,
   Gift,
   HeartHandshake,
+  HelpCircle,
   LayoutGrid,
   MapPin,
   PackageOpen,
@@ -52,9 +56,18 @@ import { SuspendedCoffeeWall } from '../components/SuspendedCoffeeWall';
 import { VietnamCheckinMapHub } from '../components/VietnamCheckinMapHub';
 import { WeeklyTournamentHub } from '../components/WeeklyTournamentHub';
 import { EcosystemInterlinkHub } from '../components/EcosystemInterlinkHub';
+import { RoarQaHub } from '../components/RoarQaHub';
+import { CommunityEventsHub } from '../components/CommunityEventsHub';
+import { VerifiedPhotoReviewWall } from '../components/VerifiedPhotoReviewWall';
+import { CommunityLeaderboardPanel } from '../components/CommunityMemberModal';
+import { RoarLiveEngagementHub } from '../components/RoarLiveEngagementHub';
 
 export type CommunityHubTab =
   | 'feed'
+  | 'qa'
+  | 'events'
+  | 'reviews'
+  | 'members'
   | 'match'
   | 'clan'
   | 'tournament'
@@ -79,6 +92,10 @@ export type CommunityHubTab =
 
 const TAB_CANONICAL_PATH: Record<CommunityHubTab, string> = {
   feed: '/community',
+  qa: '/hoi-dap-roaster',
+  events: '/su-kien-roar',
+  reviews: '/anh-danh-gia',
+  members: '/bang-xep-hang-thanh-vien',
   match: '/hop-gu-ca-phe',
   clan: '/dai-chien-bo-lac',
   tournament: '/giai-dau-tuan',
@@ -103,17 +120,38 @@ const TAB_CANONICAL_PATH: Record<CommunityHubTab, string> = {
 };
 
 const VALID_TABS = new Set<string>(Object.keys(TAB_CANONICAL_PATH));
-const FEATURED_TABS: CommunityHubTab[] = ['auction', 'slash', 'feed', 'tournament'];
+const FEATURED_TABS: CommunityHubTab[] = ['feed', 'qa', 'events', 'reviews', 'members'];
 
-type TabGroupKey = 'community' | 'play' | 'rewards' | 'tools';
+type TabGroupKey = 'social' | 'events_reviews' | 'deals_arena' | 'challenges_tools';
+
+interface CommunityPulsePayload {
+  stats: {
+    totalPosts: number;
+    totalQa: number;
+    totalEvents: number;
+    totalRsvps: number;
+    activeArenas: number;
+    totalReviews: number;
+  };
+  items: Array<{
+    id: string;
+    type: string;
+    textVi: string;
+    textEn: string;
+    link: string;
+    createdAt: string;
+  }>;
+}
 
 export const CommunityViralPage: React.FC<{ defaultTab?: CommunityHubTab }> = ({ defaultTab = 'feed' }) => {
-  const { t, localePath } = useI18n();
-  const { setCustomBreadcrumb, showToast } = useStore();
+  const { lang, t, localePath } = useI18n();
+  const { setCustomBreadcrumb, showToast, apiFetch } = useStore();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const [copiedLink, setCopiedLink] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [pulse, setPulse] = useState<CommunityPulsePayload | null>(null);
+  const [pulseIdx, setPulseIdx] = useState(0);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   const resolveTab = (): CommunityHubTab => {
@@ -142,6 +180,23 @@ export const CommunityViralPage: React.FC<{ defaultTab?: CommunityHubTab }> = ({
   }, [searchParams, defaultTab]);
 
   useEffect(() => {
+    apiFetch('/api/community/pulse')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data && data.stats) setPulse(data);
+      })
+      .catch(() => {});
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (!pulse || pulse.items.length <= 1) return;
+    const timer = window.setInterval(() => {
+      setPulseIdx((prev) => (prev + 1) % pulse.items.length);
+    }, 5500);
+    return () => window.clearInterval(timer);
+  }, [pulse]);
+
+  useEffect(() => {
     if (!menuOpen) return;
     const handleOutside = (event: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
@@ -160,35 +215,46 @@ export const CommunityViralPage: React.FC<{ defaultTab?: CommunityHubTab }> = ({
   }, [menuOpen]);
 
   const tabs: Array<{ id: CommunityHubTab; vi: string; en: string; group: TabGroupKey; icon: React.ReactNode }> = [
-    { id: 'feed', vi: 'Khoe Ly Sáng', en: 'Brew Feed', group: 'community', icon: <Coffee className="w-3.5 h-3.5" /> },
-    { id: 'cupping', vi: 'Phòng Thử Nếm', en: 'Cupping Radar', group: 'community', icon: <FlaskConical className="w-3.5 h-3.5" /> },
-    { id: 'map', vi: 'Bản Đồ VN', en: 'Vietnam Map', group: 'community', icon: <MapPin className="w-3.5 h-3.5" /> },
-    { id: 'suspended', vi: 'Cà Phê Treo', en: 'Suspended Cup', group: 'community', icon: <Gift className="w-3.5 h-3.5" /> },
-    { id: 'recipes', vi: 'Thi Công Thức', en: 'Recipe Contest', group: 'community', icon: <Flame className="w-3.5 h-3.5" /> },
-    { id: 'tournament', vi: 'Giải Đấu Tuần', en: 'Weekly Tourney', group: 'play', icon: <Trophy className="w-3.5 h-3.5" /> },
-    { id: 'match', vi: 'Hợp Gu 2 Người', en: 'Coffee Match', group: 'play', icon: <HeartHandshake className="w-3.5 h-3.5" /> },
-    { id: 'clan', vi: 'Đại Chiến 8 Bộ Lạc', en: '8 Clan War', group: 'play', icon: <Trophy className="w-3.5 h-3.5" /> },
-    { id: 'tarot', vi: 'Rút Quẻ Cà Phê', en: 'Coffee Tarot', group: 'play', icon: <Wand2 className="w-3.5 h-3.5" /> },
-    { id: 'poll', vi: 'Bình Chọn Gu', en: 'Daily Poll', group: 'play', icon: <Flame className="w-3.5 h-3.5" /> },
-    { id: 'blindbox', vi: 'Hộp Mù 8 Linh Vật', en: 'Mascot Blind-Box', group: 'rewards', icon: <PackageOpen className="w-3.5 h-3.5" /> },
-    { id: 'squad', vi: 'Tổ Đội 7 Ngày', en: 'Squad Streak', group: 'rewards', icon: <Users className="w-3.5 h-3.5" /> },
-    { id: 'habit7', vi: 'Thử Thách 7 Ngày', en: '7-Day Habit', group: 'rewards', icon: <CalendarCheck2 className="w-3.5 h-3.5" /> },
-    { id: 'lucky', vi: 'Bao Lì Xì', en: 'Lucky Envelope', group: 'rewards', icon: <Gift className="w-3.5 h-3.5" /> },
-    { id: 'badges', vi: '8 Huy Hiệu', en: '8 Badges', group: 'rewards', icon: <Award className="w-3.5 h-3.5" /> },
-    { id: 'referral', vi: 'Mời Bạn', en: 'Referral', group: 'rewards', icon: <Gift className="w-3.5 h-3.5" /> },
-    { id: 'auction', vi: 'Đấu Giá Live', en: 'Live Auction', group: 'tools', icon: <Gavel className="w-3.5 h-3.5" /> },
-    { id: 'slash', vi: 'Chém Giá Tập Thể', en: 'Group Slash', group: 'tools', icon: <Scissors className="w-3.5 h-3.5" /> },
-    { id: 'group', vi: 'Đơn Nhóm Live', en: 'Group Order', group: 'tools', icon: <Users className="w-3.5 h-3.5" /> },
-    { id: 'passport', vi: 'Hộ Chiếu 8 Vùng', en: 'Coffee Passport', group: 'tools', icon: <Compass className="w-3.5 h-3.5" /> },
-    { id: 'restock', vi: 'Nhắc Hết Hạt & SN', en: 'Restock & B-Day', group: 'tools', icon: <Bell className="w-3.5 h-3.5" /> },
-    { id: 'story', vi: 'Thẻ Story 9:16', en: '9:16 Story', group: 'tools', icon: <Sparkles className="w-3.5 h-3.5" /> },
+    // Pillar 1: Bảng tin, Hỏi Đáp & Thành Viên
+    { id: 'feed', vi: 'Khoe Ly Sáng', en: 'Brew Feed', group: 'social', icon: <Coffee className="w-3.5 h-3.5" /> },
+    { id: 'qa', vi: 'Hỏi Chuyên Gia', en: 'Ask a Roaster', group: 'social', icon: <HelpCircle className="w-3.5 h-3.5" /> },
+    { id: 'members', vi: 'BXH Thành Viên', en: 'Top Members', group: 'social', icon: <Users className="w-3.5 h-3.5" /> },
+    { id: 'cupping', vi: 'Phòng Thử Nếm', en: 'Cupping Radar', group: 'social', icon: <FlaskConical className="w-3.5 h-3.5" /> },
+    { id: 'recipes', vi: 'Thi Công Thức', en: 'Recipe Contest', group: 'social', icon: <Flame className="w-3.5 h-3.5" /> },
+    { id: 'suspended', vi: 'Cà Phê Treo', en: 'Suspended Cup', group: 'social', icon: <Gift className="w-3.5 h-3.5" /> },
+
+    // Pillar 2: Sự Kiện, Ảnh Đánh Giá & Bản Đồ
+    { id: 'events', vi: 'Sự Kiện & QR Vé', en: 'Events & RSVP', group: 'events_reviews', icon: <Calendar className="w-3.5 h-3.5" /> },
+    { id: 'reviews', vi: 'Ảnh Đánh Giá', en: 'Photo Reviews', group: 'events_reviews', icon: <Camera className="w-3.5 h-3.5" /> },
+    { id: 'map', vi: 'Bản Đồ VN', en: 'Vietnam Map', group: 'events_reviews', icon: <MapPin className="w-3.5 h-3.5" /> },
+    { id: 'passport', vi: 'Hộ Chiếu 8 Vùng', en: 'Coffee Passport', group: 'events_reviews', icon: <Compass className="w-3.5 h-3.5" /> },
+    { id: 'story', vi: 'Thẻ Story 9:16', en: '9:16 Story', group: 'events_reviews', icon: <Sparkles className="w-3.5 h-3.5" /> },
+
+    // Pillar 3: Săn Deal, Đấu Giá & Đấu Trường
+    { id: 'auction', vi: 'Đấu Giá Live', en: 'Live Auction', group: 'deals_arena', icon: <Gavel className="w-3.5 h-3.5" /> },
+    { id: 'slash', vi: 'Chém Giá Tập Thể', en: 'Group Slash', group: 'deals_arena', icon: <Scissors className="w-3.5 h-3.5" /> },
+    { id: 'group', vi: 'Đơn Nhóm Live', en: 'Group Order', group: 'deals_arena', icon: <Users className="w-3.5 h-3.5" /> },
+    { id: 'tournament', vi: 'Giải Đấu Tuần', en: 'Weekly Tourney', group: 'deals_arena', icon: <Trophy className="w-3.5 h-3.5" /> },
+    { id: 'clan', vi: 'Đại Chiến 8 Bộ Lạc', en: '8 Clan War', group: 'deals_arena', icon: <Trophy className="w-3.5 h-3.5" /> },
+    { id: 'match', vi: 'Hợp Gu 2 Người', en: 'Coffee Match', group: 'deals_arena', icon: <HeartHandshake className="w-3.5 h-3.5" /> },
+
+    // Pillar 4: Thử Thách, Quà Tặng & Tiện Ích
+    { id: 'poll', vi: 'Bình Chọn Gu', en: 'Daily Poll', group: 'challenges_tools', icon: <Flame className="w-3.5 h-3.5" /> },
+    { id: 'tarot', vi: 'Rút Quẻ Cà Phê', en: 'Coffee Tarot', group: 'challenges_tools', icon: <Wand2 className="w-3.5 h-3.5" /> },
+    { id: 'blindbox', vi: 'Hộp Mù 8 Linh Vật', en: 'Mascot Blind-Box', group: 'challenges_tools', icon: <PackageOpen className="w-3.5 h-3.5" /> },
+    { id: 'squad', vi: 'Tổ Đội 7 Ngày', en: 'Squad Streak', group: 'challenges_tools', icon: <Users className="w-3.5 h-3.5" /> },
+    { id: 'habit7', vi: 'Thử Thách 7 Ngày', en: '7-Day Habit', group: 'challenges_tools', icon: <CalendarCheck2 className="w-3.5 h-3.5" /> },
+    { id: 'lucky', vi: 'Bao Lì Xì', en: 'Lucky Envelope', group: 'challenges_tools', icon: <Gift className="w-3.5 h-3.5" /> },
+    { id: 'badges', vi: '8 Huy Hiệu', en: '8 Badges', group: 'challenges_tools', icon: <Award className="w-3.5 h-3.5" /> },
+    { id: 'referral', vi: 'Mời Bạn', en: 'Referral', group: 'challenges_tools', icon: <Gift className="w-3.5 h-3.5" /> },
+    { id: 'restock', vi: 'Nhắc Hết Hạt & SN', en: 'Restock & B-Day', group: 'challenges_tools', icon: <Bell className="w-3.5 h-3.5" /> },
   ];
 
   const tabGroups: Array<{ key: TabGroupKey; vi: string; en: string }> = [
-    { key: 'community', vi: 'Cộng Đồng & Thử Nếm', en: 'Community & Cupping' },
-    { key: 'play', vi: 'Trò Chơi & Hợp Gu', en: 'Games & Taste Match' },
-    { key: 'rewards', vi: 'Thử Thách & Quà Tặng', en: 'Challenges & Perks' },
-    { key: 'tools', vi: 'Tiện Ích & Chia Sẻ', en: 'Utilities & Sharing' },
+    { key: 'social', vi: '01. Bảng Tin & Hỏi Đáp', en: '01. Feed & Ask a Roaster' },
+    { key: 'events_reviews', vi: '02. Sự Kiện & Ảnh Đánh Giá', en: '02. Events & Photo Reviews' },
+    { key: 'deals_arena', vi: '03. Săn Deal & Đấu Trường', en: '03. Group Deals & Arena' },
+    { key: 'challenges_tools', vi: '04. Thử Thách & Quà Tặng', en: '04. Challenges & Perks' },
   ];
 
   const activeTabMeta = useMemo(
@@ -226,33 +292,44 @@ export const CommunityViralPage: React.FC<{ defaultTab?: CommunityHubTab }> = ({
     return `${window.location.origin}${localePath(TAB_CANONICAL_PATH[activeTab])}`;
   }, [activeTab, localePath]);
 
+  const currentPulseItem = pulse && pulse.items.length > 0 ? pulse.items[pulseIdx % pulse.items.length] : null;
+
   return (
-    <div className="max-w-[1280px] mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-4">
+    <div className="max-w-[1280px] mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-5">
       {/* Editorial Header */}
-      <header className="space-y-2.5 sm:space-y-3 border-b border-[#202020]/10 dark:border-white/10 pb-3 sm:pb-4">
+      <header className="space-y-3 border-b border-[#202020]/10 dark:border-white/10 pb-4">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <p className="text-xs font-semibold text-[#00552B] dark:text-[#C6A667]">
-            {t('ROAR COFFEE® · Hệ sinh thái cộng đồng & lan tỏa tự nhiên', 'ROAR COFFEE® · Community & Viral Experience Hub')}
+            {t('ROAR COFFEE® · Cộng đồng Barista, Hỏi Đáp & Sự kiện', 'ROAR COFFEE® · Barista Community, Q&A & Events')}
           </p>
-          <button
-            type="button"
-            onClick={async () => {
-              await copyShareText(currentShareUrl);
-              setCopiedLink(true);
-              showToast(
-                t(
-                  `Đã sao chép đường dẫn riêng: ${TAB_CANONICAL_PATH[activeTab]}`,
-                  `Copied shareable URL: ${TAB_CANONICAL_PATH[activeTab]}`
-                )
-              );
-              window.setTimeout(() => setCopiedLink(false), 2200);
-            }}
-            title={currentShareUrl}
-            className="px-2.5 py-1.5 rounded-lg bg-[#F8F5EF] dark:bg-[#16221C] border border-[#202020]/12 dark:border-white/15 hover:border-[#00552B] dark:hover:border-[#C6A667] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
-          >
-            {copiedLink ? <Check className="w-3.5 h-3.5 text-[#00552B] dark:text-[#C6A667]" /> : <Share2 className="w-3.5 h-3.5 text-[#00552B] dark:text-[#C6A667]" />}
-            <span>{copiedLink ? t('Đã chép link!', 'Copied!') : t('Chép link mục này', 'Copy Link')}</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <Link
+              to={localePath('/cafe-arena')}
+              className="px-2.5 py-1.5 rounded-lg bg-[#00552B]/10 dark:bg-[#C6A667]/15 text-[#00552B] dark:text-[#C6A667] hover:bg-[#00552B] hover:text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+            >
+              <Trophy className="w-3.5 h-3.5" />
+              <span>{t('Đấu Trường Quán Live', 'Live Café Arena')}</span>
+            </Link>
+            <button
+              type="button"
+              onClick={async () => {
+                await copyShareText(currentShareUrl);
+                setCopiedLink(true);
+                showToast(
+                  t(
+                    `Đã sao chép đường dẫn riêng: ${TAB_CANONICAL_PATH[activeTab]}`,
+                    `Copied shareable URL: ${TAB_CANONICAL_PATH[activeTab]}`
+                  )
+                );
+                window.setTimeout(() => setCopiedLink(false), 2200);
+              }}
+              title={currentShareUrl}
+              className="px-2.5 py-1.5 rounded-lg bg-[#F8F5EF] dark:bg-[#16221C] border border-[#202020]/12 dark:border-white/15 hover:border-[#00552B] dark:hover:border-[#C6A667] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
+            >
+              {copiedLink ? <Check className="w-3.5 h-3.5 text-[#00552B] dark:text-[#C6A667]" /> : <Share2 className="w-3.5 h-3.5 text-[#00552B] dark:text-[#C6A667]" />}
+              <span>{copiedLink ? t('Đã chép link!', 'Copied!') : t('Chép link', 'Copy Link')}</span>
+            </button>
+          </div>
         </div>
 
         <div className="space-y-1.5 max-w-3xl">
@@ -261,11 +338,41 @@ export const CommunityViralPage: React.FC<{ defaultTab?: CommunityHubTab }> = ({
           </h1>
           <p className="text-sm text-[#202020]/70 dark:text-[#F1EFEA]/70 leading-relaxed">
             {t(
-              'Mỗi tính năng có đường dẫn riêng dễ chia sẻ lên Facebook, Zalo, TikTok — chọn nhanh mục nổi bật hoặc mở danh sách đầy đủ bên dưới.',
-              'Every feature has a direct shareable link — pick a featured tab or open the full directory below.'
+              'Khoe ly cà phê sáng mua nhanh đúng công thức, hỏi đáp trực tiếp cùng Chuyên gia Rang, đăng ký sự kiện Cupping lấy vé QR và theo dõi các Barista nổi bật.',
+              'Share shoppable morning brews, ask ROAR Head Roasters directly, RSVP for cupping events with QR passes, and follow inspiring home baristas.'
             )}
           </p>
         </div>
+
+        {/* Live Community Pulse Strip (Real DB stats + latest activity) */}
+        {pulse && (
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl bg-[#F8F5EF] dark:bg-[#131F19] border border-[#202020]/8 dark:border-white/10 text-xs">
+            <div className="flex items-center gap-2 min-w-0">
+              <Activity className="w-3.5 h-3.5 text-[#00552B] dark:text-[#C6A667] shrink-0" />
+              {currentPulseItem ? (
+                <Link
+                  to={localePath(currentPulseItem.link)}
+                  className="text-[#202020]/85 dark:text-[#F1EFEA]/85 hover:text-[#00552B] dark:hover:text-[#C6A667] truncate font-medium"
+                >
+                  {lang === 'en' ? currentPulseItem.textEn : currentPulseItem.textVi}
+                </Link>
+              ) : (
+                <span className="text-[#202020]/70 dark:text-[#F1EFEA]/70">
+                  {t('Nhịp sống cộng đồng ROAR đang hoạt động', 'ROAR Community is active')}
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] font-mono text-[#202020]/65 dark:text-[#F1EFEA]/65 shrink-0 tabular-nums">
+              <span>{pulse.stats.totalPosts} {t('bài pha', 'brews')}</span>
+              <span aria-hidden="true">·</span>
+              <span>{pulse.stats.totalQa} Q&A</span>
+              <span aria-hidden="true">·</span>
+              <span>{pulse.stats.totalReviews} {t('đánh giá', 'reviews')}</span>
+              <span aria-hidden="true">·</span>
+              <span>{pulse.stats.totalEvents} {t('sự kiện', 'events')}</span>
+            </div>
+          </div>
+        )}
 
         {/* Compact Single-Row Navigation (Desktop & Mobile) */}
         <div ref={menuRef} className="relative">
@@ -286,7 +393,7 @@ export const CommunityViralPage: React.FC<{ defaultTab?: CommunityHubTab }> = ({
               </span>
             </button>
 
-            {/* Desktop: 4 Quick Featured Tabs (+ active tab if outside featured) */}
+            {/* Desktop: 5 Core Pillar Quick Tabs (+ active tab if outside featured) */}
             <div className="hidden md:flex flex-wrap items-center gap-1">
               {quickTabs.map((tab) => (
                 <button
@@ -322,7 +429,7 @@ export const CommunityViralPage: React.FC<{ defaultTab?: CommunityHubTab }> = ({
             </button>
           </div>
 
-          {/* Categorized Popover Directory (Mobile: single-screen compact 2-col sheet; Desktop: 4-col dropdown) */}
+          {/* Categorized 4-Pillar Popover Directory */}
           {menuOpen && (
             <>
               <div
@@ -331,7 +438,6 @@ export const CommunityViralPage: React.FC<{ defaultTab?: CommunityHubTab }> = ({
                 className="fixed inset-0 bg-black/45 backdrop-blur-[1px] z-[70] md:hidden"
               />
               <div className="fixed inset-x-2.5 top-1/2 -translate-y-1/2 z-[75] max-h-[88dvh] overflow-y-auto md:overflow-visible md:max-h-none md:translate-y-0 md:top-auto md:inset-x-0 md:absolute md:mt-2 md:z-30 bg-white dark:bg-[#131F19] rounded-2xl border border-[#202020]/12 dark:border-white/15 shadow-2xl p-3 sm:p-4 md:p-5">
-                {/* Mobile Compact Header */}
                 <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-[#202020]/10 dark:border-white/10 md:hidden">
                   <div className="flex items-center gap-1.5 text-xs font-bold text-[#00552B] dark:text-[#C6A667]">
                     <LayoutGrid className="w-3.5 h-3.5" />
@@ -347,12 +453,12 @@ export const CommunityViralPage: React.FC<{ defaultTab?: CommunityHubTab }> = ({
                   </button>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-2.5 md:gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">
                   {tabGroups.map((group) => {
                     const groupItems = tabs.filter((item) => item.group === group.key);
                     return (
                       <div key={group.key} className="space-y-1 md:space-y-1.5">
-                        <p className="text-[10px] md:text-[11px] font-bold uppercase tracking-wider text-[#00552B] dark:text-[#C6A667] px-1 md:px-2">
+                        <p className="text-[11px] font-bold text-[#00552B] dark:text-[#C6A667] px-1 md:px-2">
                           {t(group.vi, group.en)}
                         </p>
                         <div className="grid grid-cols-2 gap-1 md:grid-cols-1 md:gap-0.5">
@@ -391,10 +497,15 @@ export const CommunityViralPage: React.FC<{ defaultTab?: CommunityHubTab }> = ({
       {/* Active Feature Panel */}
       {activeTab === 'feed' && (
         <div className="space-y-6">
+          <RoarLiveEngagementHub />
           <DailyCoffeePollCard compact />
           <BrewCommunityFeed />
         </div>
       )}
+      {activeTab === 'qa' && <RoarQaHub />}
+      {activeTab === 'events' && <CommunityEventsHub />}
+      {activeTab === 'reviews' && <VerifiedPhotoReviewWall />}
+      {activeTab === 'members' && <CommunityLeaderboardPanel />}
       {activeTab === 'tournament' && <WeeklyTournamentHub />}
       {activeTab === 'blindbox' && <MascotBlindBoxAlbum />}
       {activeTab === 'squad' && <SquadStreakHub />}

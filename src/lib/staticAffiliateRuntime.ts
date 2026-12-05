@@ -45,21 +45,25 @@ export function getActiveAmbassadorCode(): string {
   }
 }
 
+export const MAX_AFFILIATE_PRODUCTS = 24;
+
 async function hydrateStaticProducts(slugs: string[]): Promise<Product[]> {
   const allProducts = await fetchProductsWithFallback(new URLSearchParams()).catch(() => [] as Product[]);
-  const clean = slugs.length > 0 ? slugs : ['roar-dam-bold', 'roar-espresso-gold', 'signature-reserve'];
+  const clean = slugs.length > 0 ? slugs.slice(0, MAX_AFFILIATE_PRODUCTS) : ['roar-dam-bold', 'roar-espresso-gold', 'signature-reserve'];
   const picked = clean
     .map((s) => allProducts.find((p) => p.slug === s))
     .filter((p): p is Product => Boolean(p));
 
-  for (const fallback of allProducts) {
-    if (picked.length >= 3) break;
-    if (fallback.category === 'green_bean') continue;
-    if (!picked.some((p) => p.slug === fallback.slug)) {
-      picked.push(fallback);
+  if (picked.length === 0) {
+    for (const fallback of allProducts) {
+      if (picked.length >= 3) break;
+      if (fallback.category === 'green_bean') continue;
+      if (!picked.some((p) => p.slug === fallback.slug)) {
+        picked.push(fallback);
+      }
     }
   }
-  return picked.slice(0, 3);
+  return picked.slice(0, MAX_AFFILIATE_PRODUCTS);
 }
 
 function readLocalShop(): AmbassadorShopData {
@@ -151,7 +155,7 @@ export async function tryHandleStaticAffiliateApi(
       brewStyle: String(bodyRaw?.brewStyle || current.brewStyle).trim().slice(0, 48),
       favoriteSlugs:
         Array.isArray(bodyRaw?.favoriteSlugs) && bodyRaw.favoriteSlugs.length > 0
-          ? bodyRaw.favoriteSlugs.slice(0, 3)
+          ? bodyRaw.favoriteSlugs.slice(0, MAX_AFFILIATE_PRODUCTS)
           : current.favoriteSlugs,
       notesBySlug:
         bodyRaw?.notesBySlug && typeof bodyRaw.notesBySlug === 'object'

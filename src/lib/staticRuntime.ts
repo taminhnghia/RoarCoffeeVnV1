@@ -9,6 +9,7 @@ import {
 import { calculateShippingFee, resolveVolumeTier } from './pricing';
 import { ALL_ADMIN_PERMISSIONS } from './rbac';
 import { buildLiveShippingTracking } from './shippingTracking';
+import { handleStaticGiftFallback } from './staticGiftRuntime';
 import {
   getTierIndexByName,
   normalizeMembershipTierName,
@@ -31,6 +32,7 @@ import { tryHandleStaticAffiliateApi } from './staticAffiliateRuntime';
 import { tryHandleStaticEnterpriseApi } from './staticEnterpriseRuntime';
 import { appendLocalAuditLog, tryHandleStaticProSuiteApi } from './staticProSuiteRuntime';
 import { tryHandleStaticSpecialtySuiteApi } from './staticSpecialtySuiteRuntime';
+import { handleStaticCommunityFallback } from './staticCommunityRuntime';
 import {
   createWaxSealGiftCard,
   loadLocalGameProgressHub,
@@ -317,6 +319,9 @@ interface StaticUserRecord {
   addresses?: any[];
   referredByUserId?: number | null;
   referredByCode?: string;
+  avatarUrl?: string;
+  bio?: string;
+  city?: string;
   createdAt: string;
 }
 
@@ -860,6 +865,9 @@ function toPublicUser(u: StaticUserRecord, state?: StaticRuntimeState) {
     addresses: Array.isArray(u.addresses) ? u.addresses : [],
     walletBalance: u.walletBalance ?? 0,
     walletBalanceVnd: u.walletBalance ?? 0,
+    avatarUrl: u.avatarUrl || '',
+    bio: u.bio || '',
+    city: u.city || '',
     points: { available: u.points ?? 50, pending: 0, redeemed: 0, expired: 0, expiringSoon: 0 },
     unreadNotifications,
   };
@@ -1580,6 +1588,12 @@ export async function handleStaticApiFallback(
     }
     if (typeof body.phone === 'string') {
       u.phone = body.phone.trim().slice(0, 32);
+    }
+    if (typeof body.bio === 'string') {
+      u.bio = body.bio.trim().slice(0, 240);
+    }
+    if (typeof body.city === 'string') {
+      u.city = body.city.trim().slice(0, 80);
     }
     if (Array.isArray(body.addresses)) {
       u.addresses = body.addresses.slice(0, 20).map((a: any, idx: number) => ({
@@ -3220,6 +3234,7 @@ export async function handleStaticApiFallback(
       let totalStockValueVnd = 0;
       let lowStockCount = 0;
       let outOfStockCount = 0;
+      const variantAlerts: any[] = [];
       const items = mergedProducts
         .map((p: any) => {
           const qty = Number(p.inventory || 0);
@@ -3227,6 +3242,35 @@ export async function handleStaticApiFallback(
           const sold30d = soldMap.get(Number(p.id)) || 0;
           const dailyRate = sold30d / 30;
           const daysOfSupply = dailyRate > 0 ? Math.round(qty / dailyRate) : null;
+          let parsedVariants: any[] = [];
+          try {
+            const rawV = Array.isArray(p.variants) ? p.variants : JSON.parse(p.variants_json || '[]');
+            parsedVariants = Array.isArray(rawV) ? rawV : [];
+          } catch {
+            parsedVariants = [];
+          }
+          const variantsWithState = parsedVariants.map((v: any) => {
+            const hasStock = typeof v?.stock === 'number';
+            const vStock = hasStock ? Number(v.stock) : null;
+            const vThresh = Number(v?.lowStockThreshold ?? Math.max(5, Math.floor(threshold / 2)));
+            const vState = vStock === null ? null : vStock <= 0 ? 'out' : vStock <= vThresh ? 'low' : 'healthy';
+            if (vState === 'out' || vState === 'low') {
+              variantAlerts.push({
+                productId: p.id,
+                productSku: p.sku,
+                variantSku: v.sku || p.sku,
+                productNameVi: p.name_vi,
+                productNameEn: p.name_en,
+                variantLabel: v.label || '',
+                category: p.category,
+                stock: vStock,
+                lowStockThreshold: vThresh,
+                priceVnd: Number(v.priceVnd || p.price_vnd || 0),
+                stockState: vState,
+              });
+            }
+            return { ...v, stock: vStock, lowStockThreshold: vThresh, stockState: vState };
+          });
           totalUnits += qty;
           totalStockValueVnd += qty * Number(p.price_vnd || 0);
           if (qty <= 0) outOfStockCount += 1;
@@ -3246,10 +3290,11 @@ export async function handleStaticApiFallback(
             sold30d,
             daysOfSupply,
             stockState: qty <= 0 ? 'out' : qty <= threshold ? 'low' : 'healthy',
+            variants: variantsWithState,
           };
         })
         .sort((a: any, b: any) => a.inventory - b.inventory || a.id - b.id);
-      const logs = [...(state.inventoryLogs || []), ...(snap?.tables?.inventory_logs || [])].slice(0, 80);
+      const logs = [...(state.inventoryLogs || []), ...(snap?.tables?.inventory_logs || [])].slice(0, 120);
       return jsonResponse({
         kpis: {
           totalSkus: items.length,
@@ -3259,14 +3304,70 @@ export async function handleStaticApiFallback(
           outOfStockCount,
         },
         items,
+        variantAlerts,
         logs,
       });
     }
     if (pathname === '/api/admin/inventory/adjust' && method === 'POST') {
       const productId = Number(body.productId);
+      const variantSku = typeof body.variantSku === 'string' ? body.variantSku.trim() : '';
       const baseProd = [...(snap?.tables?.products || []), ...state.createdProducts].find((p: any) => Number(p.id) === productId);
       if (!baseProd) return jsonResponse({ error: 'Không tìm thấy sản phẩm.' }, 404);
       const curr = { ...baseProd, ...(state.productsOverlay[productId] || {}) };
+      const actor = resolveTokenUser(headers, state);
+      if (variantSku) {
+        let variants: any[] = [];
+        try {
+          const rawV = Array.isArray(curr.variants) ? curr.variants : JSON.parse(curr.variants_json || '[]');
+          variants = Array.isArray(rawV) ? rawV.map((x: any) => ({ ...x })) : [];
+        } catch {
+          variants = [];
+        }
+        const vIdx = variants.findIndex((v) => String(v?.sku || '') === variantSku);
+        if (vIdx < 0) return jsonResponse({ error: 'Không tìm thấy biến thể SKU.' }, 404);
+        const prevQty = Number(variants[vIdx].stock ?? 0);
+        const nextQty =
+          body.exactQty !== undefined && body.exactQty !== ''
+            ? Math.max(0, Math.round(Number(body.exactQty)))
+            : Math.max(0, prevQty + Math.round(Number(body.delta || 0)));
+        const actualDelta = nextQty - prevQty;
+        const nextThresh =
+          body.lowStockThreshold !== undefined && body.lowStockThreshold !== ''
+            ? Math.max(1, Math.min(5000, Math.round(Number(body.lowStockThreshold))))
+            : Number(variants[vIdx].lowStockThreshold ?? 8);
+        variants[vIdx] = { ...variants[vIdx], stock: nextQty, lowStockThreshold: nextThresh };
+        const totalInv = variants.reduce((sum, v) => sum + Math.max(0, Number(v?.stock ?? 0)), 0);
+        let nextStatus = curr.status || 'active';
+        if (totalInv === 0 && nextStatus === 'active') nextStatus = 'out_of_stock';
+        else if (totalInv > 0 && nextStatus === 'out_of_stock') nextStatus = 'active';
+        state.productsOverlay[productId] = {
+          ...(state.productsOverlay[productId] || {}),
+          variants_json: JSON.stringify(variants),
+          variants,
+          inventory: totalInv,
+          status: nextStatus,
+        };
+        if (actualDelta !== 0 || body.note) {
+          state.inventoryLogs = [
+            {
+              id: Date.now(),
+              product_id: curr.id,
+              sku: variantSku,
+              product_name: `${curr.name_vi} (${variants[vIdx].label || variantSku})`,
+              delta: actualDelta,
+              previous_qty: prevQty,
+              new_qty: nextQty,
+              reason: String(body.reason || (actualDelta >= 0 ? 'restock' : 'audit_adjust')),
+              note: String(body.note || 'Cập nhật tồn kho biến thể').trim(),
+              actor_email: actor?.email || 'admin@roarcoffee.vn',
+              created_at: new Date().toISOString().slice(0, 19).replace('T', ' '),
+            },
+            ...(state.inventoryLogs || []),
+          ].slice(0, 150);
+        }
+        writeState(state);
+        return jsonResponse({ ok: true, inventory: totalInv, variantSku, variantStock: nextQty, low_stock_threshold: nextThresh, status: nextStatus });
+      }
       const prevQty = Number(curr.inventory || 0);
       const nextQty =
         body.exactQty !== undefined && body.exactQty !== ''
@@ -3286,7 +3387,6 @@ export async function handleStaticApiFallback(
         low_stock_threshold: nextThreshold,
         status: nextStatus,
       };
-      const actor = resolveTokenUser(headers, state);
       if (actualDelta !== 0 || body.note) {
         state.inventoryLogs = [
           {
@@ -3347,6 +3447,207 @@ export async function handleStaticApiFallback(
       }
       writeState(state);
       return jsonResponse({ ok: true, restockedSkus, addedPerSku: addQty });
+    }
+    if (pathname === '/api/admin/ops/analytics' && method === 'GET') {
+      const preset = String(searchParams.get('preset') || '30d');
+      const granularity = String(searchParams.get('granularity') || 'day');
+      const now = new Date();
+      const fmtDate = (d: Date) => d.toISOString().slice(0, 10);
+      let startDate = new Date(now);
+      let endDate = new Date(now);
+      if (preset === 'today') {
+        startDate = new Date(now);
+      } else if (preset === '7d') {
+        startDate.setDate(now.getDate() - 6);
+      } else if (preset === 'month') {
+        startDate = new Date(now.getFullYear(), now.getMonth(), 1);
+      } else if (preset === 'quarter') {
+        const qMonth = Math.floor(now.getMonth() / 3) * 3;
+        startDate = new Date(now.getFullYear(), qMonth, 1);
+      } else if (preset === 'custom') {
+        const fromStr = searchParams.get('from');
+        const toStr = searchParams.get('to');
+        if (fromStr) startDate = new Date(`${fromStr}T00:00:00`);
+        if (toStr) endDate = new Date(`${toStr}T23:59:59`);
+      } else {
+        startDate.setDate(now.getDate() - 29);
+      }
+      const fromKey = fmtDate(startDate);
+      const toKey = fmtDate(endDate);
+      const todayKey = fmtDate(now);
+      const d7 = new Date(now);
+      d7.setDate(now.getDate() - 6);
+      const d30 = new Date(now);
+      d30.setDate(now.getDate() - 29);
+      const k7 = fmtDate(d7);
+      const k30 = fmtDate(d30);
+
+      const baseProducts = [...(snap?.tables?.products || []), ...state.createdProducts].map((p: any) => ({
+        ...p,
+        ...(state.productsOverlay[p.id] || {}),
+      }));
+      const prodById = new Map<number, any>();
+      const prodBySku = new Map<string, any>();
+      for (const p of baseProducts) {
+        prodById.set(Number(p.id), p);
+        prodBySku.set(String(p.sku || ''), p);
+      }
+
+      const validOrders = (state.orders || []).filter((o: any) => o.order_status !== 'Cancelled' && o.order_status !== 'Returned');
+      const periodOrders = validOrders.filter((o: any) => {
+        const d = String(o.created_at || '').slice(0, 10);
+        return d >= fromKey && d <= toKey;
+      });
+      const sumRev = (arr: any[]) => arr.reduce((s, o) => s + Number(o.total || 0), 0);
+      const todayOrders = validOrders.filter((o: any) => String(o.created_at || '').slice(0, 10) === todayKey);
+      const last7dOrders = validOrders.filter((o: any) => String(o.created_at || '').slice(0, 10) >= k7);
+      const last30dOrders = validOrders.filter((o: any) => String(o.created_at || '').slice(0, 10) >= k30);
+
+      const periodRevenue = sumRev(periodOrders);
+      const periodAov = periodOrders.length > 0 ? Math.round(periodRevenue / periodOrders.length) : 0;
+
+      const bucketMap = new Map<string, { label: string; revenue: number; orders: number }>();
+      for (const o of periodOrders) {
+        const d = String(o.created_at || todayKey).slice(0, 10);
+        const key = granularity === 'month' ? d.slice(0, 7) : d;
+        const curr = bucketMap.get(key) || { label: key, revenue: 0, orders: 0 };
+        curr.revenue += Number(o.total || 0);
+        curr.orders += 1;
+        bucketMap.set(key, curr);
+      }
+      const timeSeries = Array.from(bucketMap.values()).sort((a, b) => a.label.localeCompare(b.label));
+
+      const catTotals = new Map<string, { category: string; revenue: number; units: number; orders: number }>();
+      const topMap = new Map<string, { sku: string; nameVi: string; nameEn: string; category: string; units: number; revenue: number }>();
+      for (const o of periodOrders) {
+        for (const it of o.items || []) {
+          const matched = prodById.get(Number(it.product_id || 0)) || prodBySku.get(String(it.sku || ''));
+          const cat = matched?.category || 'roasted';
+          const lineRev = Number(it.line_total_vnd || Number(it.unit_price_vnd || 0) * Number(it.quantity || 1));
+          const qty = Number(it.quantity || 1);
+          const cRow = catTotals.get(cat) || { category: cat, revenue: 0, units: 0, orders: 0 };
+          cRow.revenue += lineRev;
+          cRow.units += qty;
+          cRow.orders += 1;
+          catTotals.set(cat, cRow);
+
+          const skuKey = String(it.sku || matched?.sku || 'SKU');
+          const tRow = topMap.get(skuKey) || {
+            sku: skuKey,
+            nameVi: String(it.product_name_vi || matched?.name_vi || skuKey),
+            nameEn: String(it.product_name_en || matched?.name_en || skuKey),
+            category: cat,
+            units: 0,
+            revenue: 0,
+          };
+          tRow.units += qty;
+          tRow.revenue += lineRev;
+          topMap.set(skuKey, tRow);
+        }
+      }
+
+      const skuStockRows: any[] = [];
+      let totalStockUnits = 0;
+      let totalStockValueVnd = 0;
+      let healthySkus = 0;
+      let lowStockSkus = 0;
+      let outOfStockSkus = 0;
+
+      for (const p of baseProducts) {
+        let variants: any[] = [];
+        try {
+          const rawV = Array.isArray(p.variants) ? p.variants : JSON.parse(p.variants_json || '[]');
+          variants = Array.isArray(rawV) ? rawV : [];
+        } catch {
+          variants = [];
+        }
+        const hasVarStock = variants.length > 0 && variants.some((v) => typeof v?.stock === 'number');
+        if (hasVarStock) {
+          for (const v of variants) {
+            const qty = Math.max(0, Number(v?.stock ?? 0));
+            const thr = Number(v?.lowStockThreshold ?? 8);
+            const price = Number(v?.priceVnd ?? p.price_vnd ?? 0);
+            const stateKey = qty <= 0 ? 'out' : qty <= thr ? 'low' : 'healthy';
+            totalStockUnits += qty;
+            totalStockValueVnd += qty * price;
+            if (stateKey === 'out') outOfStockSkus += 1;
+            else if (stateKey === 'low') lowStockSkus += 1;
+            else healthySkus += 1;
+            skuStockRows.push({
+              productId: p.id,
+              sku: String(v?.sku || p.sku),
+              variantSku: String(v?.sku || ''),
+              productNameVi: p.name_vi,
+              productNameEn: p.name_en,
+              variantLabel: String(v?.label || ''),
+              category: p.category,
+              stock: qty,
+              lowStockThreshold: thr,
+              unitPriceVnd: price,
+              stockValueVnd: qty * price,
+              stockState: stateKey,
+            });
+          }
+        } else {
+          const qty = Math.max(0, Number(p.inventory ?? 0));
+          const thr = Number(p.low_stock_threshold ?? 15);
+          const price = Number(p.price_vnd ?? 0);
+          const stateKey = qty <= 0 ? 'out' : qty <= thr ? 'low' : 'healthy';
+          totalStockUnits += qty;
+          totalStockValueVnd += qty * price;
+          if (stateKey === 'out') outOfStockSkus += 1;
+          else if (stateKey === 'low') lowStockSkus += 1;
+          else healthySkus += 1;
+          skuStockRows.push({
+            productId: p.id,
+            sku: String(p.sku),
+            variantSku: null,
+            productNameVi: p.name_vi,
+            productNameEn: p.name_en,
+            variantLabel: '',
+            category: p.category,
+            stock: qty,
+            lowStockThreshold: thr,
+            unitPriceVnd: price,
+            stockValueVnd: qty * price,
+            stockState: stateKey,
+          });
+        }
+      }
+
+      const lowStockAlerts = skuStockRows
+        .filter((r) => r.stockState === 'out' || r.stockState === 'low')
+        .sort((a, b) => a.stock - b.stock);
+
+      return jsonResponse({
+        period: { preset, from: fromKey, to: toKey, granularity },
+        kpis: {
+          periodRevenue,
+          periodOrders: periodOrders.length,
+          periodAov,
+          today: { revenue: sumRev(todayOrders), orders: todayOrders.length },
+          last7d: { revenue: sumRev(last7dOrders), orders: last7dOrders.length },
+          last30d: { revenue: sumRev(last30dOrders), orders: last30dOrders.length },
+          totalStockUnits,
+          totalStockValueVnd,
+          totalTrackedSkus: skuStockRows.length,
+          healthySkus,
+          lowStockSkus,
+          outOfStockSkus,
+        },
+        timeSeries,
+        categoryBreakdown: Array.from(catTotals.values()).sort((a, b) => b.revenue - a.revenue),
+        topProducts: Array.from(topMap.values()).sort((a, b) => b.revenue - a.revenue).slice(0, 10),
+        stockHealth: [
+          { key: 'healthy', labelVi: 'An toàn', labelEn: 'Healthy', count: healthySkus },
+          { key: 'low', labelVi: 'Sắp hết', labelEn: 'Low Stock', count: lowStockSkus },
+          { key: 'out', labelVi: 'Hết hàng', labelEn: 'Out of Stock', count: outOfStockSkus },
+        ],
+        lowStockAlerts,
+        skuStockRows,
+        orders: periodOrders.slice(0, 200),
+        inventoryLogs: [...(state.inventoryLogs || []), ...(snap?.tables?.inventory_logs || [])].slice(0, 150),
+      });
     }
     if (pathname === '/api/admin/orders' && method === 'GET') {
       return jsonResponse({ orders: state.orders });
@@ -6446,6 +6747,45 @@ export async function handleStaticApiFallback(
       // ignore snapshot fetch errors
     }
   }
+
+  // Community, Member Avatars, Q&A, Events, Daily Quests, Cafe QR Arena & POS/Ops static fallback
+  const communityRes = handleStaticCommunityFallback({
+    pathname,
+    method,
+    searchParams,
+    body,
+    headers,
+    state,
+    snap,
+    resolveTokenUser: () => resolveTokenUser(headers, state),
+    writeState: () => writeState(state),
+    jsonResponse,
+    awardPoints: (u, pts, descVi, descEn, source = 'community') => {
+      const target = state.users.find((x) => x.id === u.id);
+      if (!target) return;
+      target.points = Number(target.points || 0) + Math.round(pts);
+      appendPointsLedger(state, target, {
+        source,
+        entry_type: 'earn',
+        points: Math.round(pts),
+        description_vi: descVi,
+        description_en: descEn,
+      });
+    },
+  });
+  if (communityRes) return communityRes;
+
+  // ROAR Gift Ecosystem V2.0 static fallback (Studio, Unseal, PIN, Calendar, Admin Gift Center)
+  const giftRes = handleStaticGiftFallback({
+    pathname,
+    method,
+    body,
+    state,
+    snap,
+    resolveTokenUser: () => resolveTokenUser(headers, state),
+    jsonResponse,
+  });
+  if (giftRes) return giftRes;
 
   return null;
 }

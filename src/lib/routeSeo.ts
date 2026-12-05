@@ -116,30 +116,6 @@ const STATIC_ROUTE_SEO: Record<string, RouteSeoMeta> = {
     descEn:
       'Ground coffee in a paper filter that hooks onto your cup. Each drip bag is individually sealed. Choose a box of 10 to find your favorite or a zip pouch of 30 for everyday brewing.',
   },
-  '/coffee/hat-do-an-nhe-cacao': {
-    titleVi: 'Hạt, Đồ ăn nhẹ & Cacao — 22 Sản Phẩm | ROAR COFFEE®',
-    titleEn: 'Nuts, Snacks & Cacao — 22 Curated Items | ROAR COFFEE®',
-    descVi:
-      'Khám phá danh mục Hạt, Đồ ăn nhẹ & Cacao tại ROAR Coffee gồm Hạt dinh dưỡng, Trái cây sấy, Granola & Bánh hạt và Bột cacao pha chế với đầy đủ quy cách đóng gói.',
-    descEn:
-      'Explore Nuts, Snacks & Cacao at ROAR Coffee featuring Nuts, Dried Fruit, Granola & Nut Snacks, and Cacao Powder in two convenient pack sizes.',
-  },
-  '/category/hat-do-an-nhe-cacao': {
-    titleVi: 'Hạt, Đồ ăn nhẹ & Cacao — 22 Sản Phẩm | ROAR COFFEE®',
-    titleEn: 'Nuts, Snacks & Cacao — 22 Curated Items | ROAR COFFEE®',
-    descVi:
-      'Khám phá danh mục Hạt, Đồ ăn nhẹ & Cacao tại ROAR Coffee gồm Hạt dinh dưỡng, Trái cây sấy, Granola & Bánh hạt và Bột cacao pha chế với đầy đủ quy cách đóng gói.',
-    descEn:
-      'Explore Nuts, Snacks & Cacao at ROAR Coffee featuring Nuts, Dried Fruit, Granola & Nut Snacks, and Cacao Powder in two convenient pack sizes.',
-  },
-  '/hat-do-an-nhe-cacao': {
-    titleVi: 'Hạt, Đồ ăn nhẹ & Cacao — 22 Sản Phẩm | ROAR COFFEE®',
-    titleEn: 'Nuts, Snacks & Cacao — 22 Curated Items | ROAR COFFEE®',
-    descVi:
-      'Khám phá danh mục Hạt, Đồ ăn nhẹ & Cacao tại ROAR Coffee gồm Hạt dinh dưỡng, Trái cây sấy, Granola & Bánh hạt và Bột cacao pha chế với đầy đủ quy cách đóng gói.',
-    descEn:
-      'Explore Nuts, Snacks & Cacao at ROAR Coffee featuring Nuts, Dried Fruit, Granola & Nut Snacks, and Cacao Powder in two convenient pack sizes.',
-  },
   '/coffee/instant': {
     titleVi: 'Cà Phê Hòa Tan Silver & Gold | ROAR COFFEE®',
     titleEn: 'ROAR Instant Coffee — Silver & Gold | ROAR COFFEE®',

@@ -39,24 +39,9 @@ import { MediaPickerModal, type MediaAssetRecord } from './MediaPickerModal';
 import { ProductDossierEditor } from './ProductDossierEditor';
 
 interface VariantItem {
-  id?: string;
-  sku?: string;
   label: string;
-  labelEn?: string;
-  weightGrams?: number;
-  packCount?: number;
-  unitWeightGrams?: number;
-  packagingType?: string;
-  packagingLabelVi?: string;
-  packagingLabelEn?: string;
-  shellNoteVi?: string;
-  shellNoteEn?: string;
   priceVnd: number;
   priceUsd: number;
-  costVnd?: number | null;
-  inventory?: number;
-  status?: 'active' | 'out_of_stock' | 'pending_stock' | 'draft';
-  imageKey?: string;
 }
 
 interface ProductEditorModalProps {
@@ -150,7 +135,7 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
   const [subCategory, setSubCategory] = useState('');
   const [slug, setSlug] = useState('');
   const [slugEdited, setSlugEdited] = useState(false);
-  const [category, setCategory] = useState<'roasted' | 'roasted_beans' | 'drip_bag' | 'instant' | 'pepper' | 'green_bean' | 'gift_voucher' | 'nuts_snacks_cacao'>('roasted');
+  const [category, setCategory] = useState<'roasted' | 'roasted_beans' | 'drip_bag' | 'instant' | 'nuts_snacks_cacao' | 'pepper' | 'green_bean' | 'gift_voucher'>('roasted');
   const [nameVi, setNameVi] = useState('');
   const [nameEn, setNameEn] = useState('');
   const [subtitleVi, setSubtitleVi] = useState('');
@@ -197,8 +182,8 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
   const [customDossier, setCustomDossier] = useState<ProductRichDossier | null>(null);
   const [dossierCustomized, setDossierCustomized] = useState(false);
 
-  // Media Picker target: 'main' | 'add_gallery' | number (replace slide index) | { type: 'variant'; index: number }
-  const [pickerTarget, setPickerTarget] = useState<'main' | 'add_gallery' | number | { type: 'variant'; index: number } | null>(null);
+  // Media Picker target: 'main' | 'add_gallery' | number (replace slide index)
+  const [pickerTarget, setPickerTarget] = useState<'main' | 'add_gallery' | number | null>(null);
 
   useEffect(() => {
     if (vcbRateInfo?.rateMode) {
@@ -701,51 +686,12 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
     setBrewingMethods((prev) => (prev.includes(m) ? prev.filter((item) => item !== m) : [...prev, m]));
   };
 
-  const addVariantRow = (
-    label = '',
-    vnd = priceVnd,
-    usd = calcUsdByVcb(vnd, effectiveVcbRate),
-    extra: Partial<VariantItem> = {}
-  ) => {
-    setVariants((prev) => {
-      const nextIndex = prev.length + 1;
-      const baseSku = (sku.trim() || 'ROAR-SKU').toUpperCase();
-      const suffix = extra.weightGrams ? `${extra.weightGrams}G` : `V${nextIndex}`;
-      const nextSku = extra.sku || `${baseSku}-${suffix}`;
-      const nextId = extra.id || nextSku.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-      return [
-        ...prev,
-        {
-          id: nextId,
-          sku: nextSku,
-          label,
-          labelEn: extra.labelEn || '',
-          weightGrams: extra.weightGrams,
-          packagingType: extra.packagingType || 'bag',
-          packagingLabelVi: extra.packagingLabelVi || label,
-          packagingLabelEn: extra.packagingLabelEn || extra.labelEn || label,
-          priceVnd: vnd,
-          priceUsd: usd,
-          inventory: extra.inventory ?? 0,
-          status: extra.status ?? (extra.inventory && extra.inventory > 0 ? 'active' : 'pending_stock'),
-          ...extra,
-        },
-      ];
-    });
+  const addVariantRow = (label = '', vnd = priceVnd, usd = calcUsdByVcb(vnd, effectiveVcbRate)) => {
+    setVariants((prev) => [...prev, { label, priceVnd: vnd, priceUsd: usd }]);
   };
 
   const updateVariantRow = (idx: number, patch: Partial<VariantItem>) => {
-    setVariants((prev) => {
-      const next = prev.map((v, i) => (i === idx ? { ...v, ...patch } : v));
-      if (patch.inventory !== undefined) {
-        const hasAnyTracked = next.some((v) => typeof v.inventory === 'number' && Number.isFinite(v.inventory));
-        if (hasAnyTracked) {
-          const totalInv = next.reduce((sum, v) => sum + Math.max(0, Number(v.inventory || 0)), 0);
-          setInventory(totalInv);
-        }
-      }
-      return next;
-    });
+    setVariants((prev) => prev.map((v, i) => (i === idx ? { ...v, ...patch } : v)));
   };
 
   const removeVariantRow = (idx: number) => {
@@ -1121,35 +1067,12 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
                     type="text"
                     value={subCategory}
                     onChange={(e) => setSubCategory(e.target.value)}
-                    placeholder={
-                      category === 'nuts_snacks_cacao'
-                        ? 'VD: Hạt, Trái cây sấy, Granola & Bánh hạt, Cacao pha chế'
-                        : 'VD: RO-S18, CU-S18, AR-S18-CBU...'
-                    }
+                    placeholder="VD: RO-S18, CU-S18, AR-S18-CBU..."
                     className="w-full border border-slate-200 dark:border-[#2C4238] rounded-lg px-3 py-2 font-mono dark:bg-[#23362E] dark:text-slate-50"
                   />
-                  {category === 'nuts_snacks_cacao' ? (
-                    <div className="flex flex-wrap gap-1 mt-1.5">
-                      {['Hạt', 'Trái cây sấy', 'Granola & Bánh hạt', 'Cacao pha chế'].map((grp) => (
-                        <button
-                          key={grp}
-                          type="button"
-                          onClick={() => setSubCategory(grp)}
-                          className={`px-2 py-0.5 rounded text-[10px] font-semibold border cursor-pointer ${
-                            subCategory === grp
-                              ? 'bg-[#00552B] text-white border-[#00552B]'
-                              : 'border-slate-200 dark:border-[#2C4238] text-slate-600 dark:text-slate-300 hover:border-[#00552B]'
-                          }`}
-                        >
-                          {grp}
-                        </button>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-[11px] text-slate-400 mt-1">
-                      {t('Hiển thị kèm SKU khi tra cứu mã tiêu chuẩn (như RO-S18, AR-S18-CBU).', 'Optional grade reference shown alongside SKU.')}
-                    </p>
-                  )}
+                  <p className="text-[11px] text-slate-400 mt-1">
+                    {t('Hiển thị kèm SKU khi tra cứu mã tiêu chuẩn (như RO-S18, AR-S18-CBU).', 'Optional grade reference shown alongside SKU.')}
+                  </p>
                 </div>
 
                 <div>
@@ -1157,7 +1080,7 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
                   <select
                     value={category}
                     onChange={(e) => {
-                      const nextCat = e.target.value as 'roasted' | 'roasted_beans' | 'drip_bag' | 'instant' | 'pepper' | 'green_bean' | 'gift_voucher' | 'nuts_snacks_cacao';
+                      const nextCat = e.target.value as 'roasted' | 'roasted_beans' | 'drip_bag' | 'instant' | 'nuts_snacks_cacao' | 'pepper' | 'green_bean' | 'gift_voucher';
                       setCategory(nextCat);
                       if (nextCat === 'roasted_beans' && pricingTiers.length === 0 && !product) {
                         const baseSeed = priceVnd >= 100000 ? priceVnd : 240000;
@@ -1177,11 +1100,8 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
                       if (nextCat === 'gift_voucher' && !subCategory.trim()) {
                         setSubCategory('Quà Tặng Merchandise');
                       }
-                      if (nextCat === 'nuts_snacks_cacao' && !subCategory.trim()) {
-                        setSubCategory('Hạt');
-                      }
                     }}
-                    className="w-full border border-slate-200 dark:border-[#2C4238] rounded-lg px-3 py-2 dark:bg-[#23362E] dark:text-slate-50"
+                    className="w-full border border-slate-200 dark:border-[#2C4238] rounded-lg px-3 py-2"
                   >
                     <option value="roasted">{t('Cà phê Rang xay', 'Roasted Coffee')}</option>
                     <option value="roasted_beans">{t('Cà phê Hạt rang (Sỉ kg / Gói 200g)', 'Roasted Coffee Beans')}</option>
@@ -1426,60 +1346,27 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
-                      {category === 'nuts_snacks_cacao' ? (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              addVariantRow('Túi 250 g', priceVnd, calcUsdByVcb(priceVnd, effectiveVcbRate), {
-                                labelEn: '250 g Pouch',
-                                weightGrams: 250,
-                                packagingType: 'bag',
-                              })
-                            }
-                            className="px-2.5 py-1.5 rounded border border-slate-200 dark:border-[#2C4238] hover:bg-slate-50 dark:hover:bg-[#1E2E27] dark:bg-[#1D2D26] font-medium cursor-pointer"
-                          >
-                            + Túi 250 g
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              addVariantRow('Túi 500 g', Math.round(priceVnd * 1.8), calcUsdByVcb(Math.round(priceVnd * 1.8), effectiveVcbRate), {
-                                labelEn: '500 g Pouch',
-                                weightGrams: 500,
-                                packagingType: 'bag',
-                              })
-                            }
-                            className="px-2.5 py-1.5 rounded border border-slate-200 dark:border-[#2C4238] hover:bg-slate-50 dark:hover:bg-[#1E2E27] dark:bg-[#1D2D26] font-medium cursor-pointer"
-                          >
-                            + Túi 500 g
-                          </button>
-                        </>
-                      ) : (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => addVariantRow('250g · Hạt nguyên chất', priceVnd, calcUsdByVcb(priceVnd, effectiveVcbRate), { weightGrams: 250 })}
-                            className="px-2.5 py-1.5 rounded border border-slate-200 dark:border-[#2C4238] hover:bg-slate-50 dark:hover:bg-[#1E2E27] dark:bg-[#1D2D26] font-medium cursor-pointer"
-                          >
-                            + 250g Hạt
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => addVariantRow('500g · Hạt nguyên chất', priceVnd * 2, calcUsdByVcb(priceVnd * 2, effectiveVcbRate), { weightGrams: 500 })}
-                            className="px-2.5 py-1.5 rounded border border-slate-200 dark:border-[#2C4238] hover:bg-slate-50 dark:hover:bg-[#1E2E27] dark:bg-[#1D2D26] font-medium cursor-pointer"
-                          >
-                            + 500g Hạt
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => addVariantRow('1kg · Gói chuyên dụng quán (HORECA)', Math.round(priceVnd * 3.7), calcUsdByVcb(Math.round(priceVnd * 3.7), effectiveVcbRate), { weightGrams: 1000 })}
-                            className="px-2.5 py-1.5 rounded border border-slate-200 dark:border-[#2C4238] hover:bg-slate-50 dark:hover:bg-[#1E2E27] dark:bg-[#1D2D26] font-medium cursor-pointer"
-                          >
-                            + 1kg HORECA
-                          </button>
-                        </>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => addVariantRow('250g · Hạt nguyên chất', priceVnd, calcUsdByVcb(priceVnd, effectiveVcbRate))}
+                        className="px-2.5 py-1.5 rounded border border-slate-200 dark:border-[#2C4238] hover:bg-slate-50 dark:hover:bg-[#1E2E27] dark:bg-[#1D2D26] font-medium cursor-pointer"
+                      >
+                        + 250g Hạt
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => addVariantRow('500g · Hạt nguyên chất', priceVnd * 2, calcUsdByVcb(priceVnd * 2, effectiveVcbRate))}
+                        className="px-2.5 py-1.5 rounded border border-slate-200 dark:border-[#2C4238] hover:bg-slate-50 dark:hover:bg-[#1E2E27] dark:bg-[#1D2D26] font-medium cursor-pointer"
+                      >
+                        + 500g Hạt
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => addVariantRow('1kg · Gói chuyên dụng quán (HORECA)', Math.round(priceVnd * 3.7), calcUsdByVcb(Math.round(priceVnd * 3.7), effectiveVcbRate))}
+                        className="px-2.5 py-1.5 rounded border border-slate-200 dark:border-[#2C4238] hover:bg-slate-50 dark:hover:bg-[#1E2E27] dark:bg-[#1D2D26] font-medium cursor-pointer"
+                      >
+                        + 1kg HORECA
+                      </button>
                       <button
                         type="button"
                         onClick={() => addVariantRow('', priceVnd, calcUsdByVcb(priceVnd, effectiveVcbRate))}
@@ -1500,86 +1387,25 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
                       <table className="w-full text-xs">
                         <thead className="bg-slate-50 dark:bg-[#1D2D26] border-b border-slate-200 dark:border-[#2C4238] text-slate-600 dark:text-slate-300">
                           <tr>
-                            <th className="p-2 text-left">{t('SKU & Ảnh riêng', 'SKU & Image')}</th>
-                            <th className="p-2 text-left">{t('Quy cách VI / EN', 'Label VI / EN')}</th>
-                            <th className="p-2 text-right">{t('KL tịnh (g)', 'Net (g)')}</th>
-                            <th className="p-2 text-right">{t('Giá bán (VND)', 'Price (VND)')}</th>
-                            <th className="p-2 text-right">{t('Giá vốn nội bộ', 'Internal Cost')}</th>
-                            <th className="p-2 text-right">{t('Tồn kho', 'Stock')}</th>
-                            <th className="p-2 text-left">{t('Trạng thái bán', 'Selling Status')}</th>
-                            <th className="p-2 text-right">{t('Xóa', 'Remove')}</th>
+                            <th className="p-2.5 text-left">{t('Tên quy cách / Biến thể', 'Variation Label')}</th>
+                            <th className="p-2.5 text-right">{t('Giá (VND)', 'Price (VND)')}</th>
+                            <th className="p-2.5 text-right">{t('Giá (USD · VCB)', 'Price (USD)')}</th>
+                            <th className="p-2.5 text-right">{t('Xóa', 'Remove')}</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100 dark:divide-[#263A31]">
                           {variants.map((v, idx) => (
-                            <tr key={v.id || idx} className="align-top">
-                              <td className="p-2 space-y-1.5 min-w-[145px]">
-                                <input
-                                  type="text"
-                                  value={v.sku || ''}
-                                  onChange={(e) => updateVariantRow(idx, { sku: e.target.value.toUpperCase() })}
-                                  placeholder="VD: ROAR-HT-DM-250G"
-                                  className="w-full border border-slate-200 dark:border-[#2C4238] rounded px-2 py-1 font-mono text-[11px] dark:bg-[#23362E] dark:text-slate-50"
-                                />
-                                <div className="flex items-center gap-1.5">
-                                  {v.imageKey ? (
-                                    <img
-                                      src={resolveMediaUrl(v.imageKey)}
-                                      alt={v.label}
-                                      className="w-7 h-7 rounded object-cover border border-slate-200 dark:border-[#2C4238] shrink-0"
-                                    />
-                                  ) : null}
-                                  <button
-                                    type="button"
-                                    onClick={() => setPickerTarget({ type: 'variant', index: idx })}
-                                    className="px-2 py-1 rounded border border-slate-200 dark:border-[#2C4238] hover:border-[#00552B] text-[10px] font-semibold inline-flex items-center gap-1 cursor-pointer"
-                                  >
-                                    <ImagePlus className="w-3 h-3" />
-                                    {v.imageKey ? t('Đổi ảnh', 'Change') : t('Ảnh riêng', 'Image')}
-                                  </button>
-                                  {v.imageKey && (
-                                    <button
-                                      type="button"
-                                      onClick={() => updateVariantRow(idx, { imageKey: '' })}
-                                      className="text-[10px] text-slate-400 hover:text-red-500 cursor-pointer"
-                                      title={t('Dùng ảnh mặc định của sản phẩm', 'Use default product image')}
-                                    >
-                                      ×
-                                    </button>
-                                  )}
-                                </div>
-                              </td>
-                              <td className="p-2 space-y-1 min-w-[165px]">
+                            <tr key={idx}>
+                              <td className="p-2">
                                 <input
                                   type="text"
                                   value={v.label}
-                                  onChange={(e) => updateVariantRow(idx, { label: e.target.value, packagingLabelVi: e.target.value })}
-                                  placeholder="VD: Túi 250 g"
-                                  className="w-full border border-slate-200 dark:border-[#2C4238] rounded px-2 py-1 dark:bg-[#23362E] dark:text-slate-50"
-                                />
-                                <input
-                                  type="text"
-                                  value={v.labelEn || ''}
-                                  onChange={(e) => updateVariantRow(idx, { labelEn: e.target.value, packagingLabelEn: e.target.value })}
-                                  placeholder="EN: 250 g Pouch"
-                                  className="w-full border border-slate-200 dark:border-[#2C4238] rounded px-2 py-1 text-[11px] text-slate-600 dark:bg-[#23362E] dark:text-slate-300"
+                                  onChange={(e) => updateVariantRow(idx, { label: e.target.value })}
+                                  placeholder="VD: 500g · Xay pha Phin"
+                                  className="w-full min-w-[160px] border border-slate-200 dark:border-[#2C4238] rounded px-2.5 py-1.5"
                                 />
                               </td>
                               <td className="p-2 text-right">
-                                <input
-                                  type="number"
-                                  min={0}
-                                  value={v.weightGrams ?? ''}
-                                  onChange={(e) =>
-                                    updateVariantRow(idx, {
-                                      weightGrams: e.target.value === '' ? undefined : Math.max(0, Number(e.target.value)),
-                                    })
-                                  }
-                                  placeholder="250"
-                                  className="w-16 text-right border border-slate-200 dark:border-[#2C4238] rounded px-2 py-1 font-mono tabular-nums dark:bg-[#23362E] dark:text-slate-50"
-                                />
-                              </td>
-                              <td className="p-2 text-right space-y-1">
                                 <VndInput
                                   min={0}
                                   value={v.priceVnd}
@@ -1590,63 +1416,17 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
                                       priceUsd: calcUsdByVcb(vnd, effectiveVcbRate),
                                     });
                                   }}
-                                  className="w-28 text-right border border-slate-200 dark:border-[#2C4238] rounded px-2 py-1 font-mono font-semibold tabular-nums"
+                                  className="w-32 sm:w-36 text-right border border-slate-200 dark:border-[#2C4238] rounded px-2.5 py-1.5 font-mono font-semibold tabular-nums"
                                 />
-                                <div className="flex items-center justify-end gap-1">
-                                  <span className="text-[10px] text-slate-400">USD</span>
-                                  <input
-                                    type="number"
-                                    step="0.01"
-                                    value={v.priceUsd}
-                                    onChange={(e) => updateVariantRow(idx, { priceUsd: Number(e.target.value) })}
-                                    className="w-16 text-right border border-slate-200 dark:border-[#2C4238] rounded px-1.5 py-0.5 font-mono text-[11px] tabular-nums dark:bg-[#23362E] dark:text-slate-50"
-                                  />
-                                </div>
-                              </td>
-                              <td className="p-2 text-right">
-                                <VndInput
-                                  min={0}
-                                  value={Number(v.costVnd || 0)}
-                                  onValueChange={(val) =>
-                                    updateVariantRow(idx, { costVnd: val != null && val > 0 ? Math.round(val) : null })
-                                  }
-                                  className="w-24 text-right border border-slate-200 dark:border-[#2C4238] rounded px-2 py-1 font-mono text-[11px] tabular-nums"
-                                />
-                                <span className="block text-[9px] text-slate-400 mt-0.5">{t('Ẩn trên web', 'Admin only')}</span>
                               </td>
                               <td className="p-2 text-right">
                                 <input
                                   type="number"
-                                  min={0}
-                                  value={v.inventory ?? 0}
-                                  onChange={(e) => {
-                                    const qty = Math.max(0, Math.floor(Number(e.target.value) || 0));
-                                    const nextStatus =
-                                      qty > 0 && (v.status === 'out_of_stock' || v.status === 'pending_stock')
-                                        ? 'active'
-                                        : qty === 0 && v.status === 'active'
-                                          ? 'out_of_stock'
-                                          : v.status;
-                                    updateVariantRow(idx, { inventory: qty, status: nextStatus });
-                                  }}
-                                  className="w-16 text-right border border-slate-200 dark:border-[#2C4238] rounded px-2 py-1 font-mono font-semibold tabular-nums dark:bg-[#23362E] dark:text-slate-50"
+                                  step="0.01"
+                                  value={v.priceUsd}
+                                  onChange={(e) => updateVariantRow(idx, { priceUsd: Number(e.target.value) })}
+                                  className="w-20 sm:w-24 text-right border border-slate-200 dark:border-[#2C4238] rounded px-2.5 py-1.5 font-mono tabular-nums dark:bg-[#23362E] dark:text-slate-50"
                                 />
-                              </td>
-                              <td className="p-2">
-                                <select
-                                  value={v.status || 'active'}
-                                  onChange={(e) =>
-                                    updateVariantRow(idx, {
-                                      status: e.target.value as 'active' | 'out_of_stock' | 'pending_stock' | 'draft',
-                                    })
-                                  }
-                                  className="w-32 border border-slate-200 dark:border-[#2C4238] rounded px-2 py-1 text-[11px] bg-white dark:bg-[#23362E] dark:text-slate-50"
-                                >
-                                  <option value="active">{t('Đang bán', 'Active')}</option>
-                                  <option value="out_of_stock">{t('Tạm hết hàng', 'Out of Stock')}</option>
-                                  <option value="pending_stock">{t('Chờ nhập hàng', 'Pending Stock')}</option>
-                                  <option value="draft">{t('Tạm ẩn', 'Draft')}</option>
-                                </select>
                               </td>
                               <td className="p-2 text-right">
                                 <button
@@ -2200,17 +1980,13 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
         title={
           pickerTarget === 'main'
             ? t('Chọn ảnh đại diện sản phẩm (4:5)', 'Select Main Product Image (4:5)')
-            : typeof pickerTarget === 'object' && pickerTarget?.type === 'variant'
-              ? t(`Chọn ảnh riêng cho biến thể #${pickerTarget.index + 1}`, `Select Image for Variant #${pickerTarget.index + 1}`)
-              : typeof pickerTarget === 'number'
-                ? t(`Thay đổi ảnh chi tiết #${pickerTarget + 2}`, `Replace Detail Slide #${pickerTarget + 2}`)
-                : t('Thêm ảnh vào thư viện chi tiết sản phẩm', 'Add Image to Product Detail Gallery')
+            : typeof pickerTarget === 'number'
+              ? t(`Thay đổi ảnh chi tiết #${pickerTarget + 2}`, `Replace Detail Slide #${pickerTarget + 2}`)
+              : t('Thêm ảnh vào thư viện chi tiết sản phẩm', 'Add Image to Product Detail Gallery')
         }
         onSelect={(val) => {
           if (pickerTarget === 'main') {
             setImageKey(val);
-          } else if (typeof pickerTarget === 'object' && pickerTarget?.type === 'variant') {
-            updateVariantRow(pickerTarget.index, { imageKey: val });
           } else if (pickerTarget === 'add_gallery') {
             const base = ensureEditableGallery();
             base.push({

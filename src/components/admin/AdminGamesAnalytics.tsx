@@ -86,6 +86,11 @@ const SHORT_GAME_LABELS: Record<GameKey, string> = {
   roarsmash: 'ROAR Pickleball Smash',
   roarhex: 'ROAR Hexa Sort 3D',
   roargalaxy: 'ROAR Chiến Cơ Thiên Hà',
+  roarsuika: 'ROAR Suika Drop · Ghép Hạt',
+  roarpenalty: 'ROAR Penalty King 3D',
+  roarnutsort: 'ROAR Nut & Cacao Sort',
+  roardarts: 'ROAR Dart Master 501',
+  roarrhythmchef: 'ROAR Rhythm Chef Barista',
 };
 
 const REWARD_BAR_COLORS = ['#00552B', '#C6A667', '#16A34A', '#0284C7', '#9333EA'];

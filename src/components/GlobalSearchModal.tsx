@@ -4,10 +4,13 @@ import { useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
   BookOpen,
+  Clock,
   Coffee,
   Compass,
   FileText,
   Gamepad2,
+  Mic,
+  MicOff,
   PackageSearch,
   Plus,
   Search,
@@ -39,6 +42,36 @@ interface SearchShortcut {
 }
 
 const BREW_AND_FEATURE_SHORTCUTS: SearchShortcut[] = [
+  {
+    id: 'combo-builder',
+    group: 'feature',
+    titleVi: 'Tự Chọn Combo Tiết Kiệm (Mix & Match -10% đến -15%)',
+    titleEn: 'Mix & Match Combo Builder (Save 10%–15%)',
+    subtitleVi: 'Tự phối Cà phê + Hạt dinh dưỡng + Cacao + Phin giấy · Tự áp mã ROARCOMBO10 / ROARCOMBO15',
+    subtitleEn: 'Build custom Coffee + Nuts + Cacao + Drip bundles with instant 10%–15% tier savings',
+    path: '/combo-tiet-kiem',
+    keywords: 'combo tiet kiem mix match goi tiet kiem giam 10 15 roarcombo10 roarcombo15 bundle',
+  },
+  {
+    id: 'nutrition-planner',
+    group: 'feature',
+    titleVi: 'Lịch Dinh Dưỡng & Gợi Ý Cà Phê 7 Ngày (Hạt + Cacao)',
+    titleEn: '7-Day Nutrition & Smart Coffee Pairing Planner',
+    subtitleVi: 'Tính khẩu phần Hạt dinh dưỡng, Protein, Omega-3 & giờ cắt Caffeine theo mục tiêu cá nhân',
+    subtitleEn: 'Personalized 7-day nut grams, protein, Omega-3 & caffeine curfew with 1-tap weekly basket',
+    path: '/dinh-duong-7-ngay',
+    keywords: 'dinh duong 7 ngay nutrition planner eat clean gym keto me bau omega 3 hat granola cacao',
+  },
+  {
+    id: 'nuts-snacks-cacao',
+    group: 'feature',
+    titleVi: 'Hạt, Đồ Ăn Nhẹ & Cacao Nguyên Chất (22 Sản Phẩm)',
+    titleEn: 'Nuts, Dried Fruit, Granola & Cacao (22 SKUs)',
+    subtitleVi: 'Điều rang muối, Mắc ca nứt vỏ, Hạt hỗn hợp 5 loại, Xoài sấy dẻo, Granola & Bột Cacao',
+    subtitleEn: 'Salted cashews, macadamias, 5-nut mix, soft dried mango, granola & pure cacao powder',
+    path: '/coffee/hat-do-an-nhe-cacao',
+    keywords: 'hat do an nhe cacao dieu rang muoi mac ca hanh nhan oc cho bi xanh granola xoai say nho kho',
+  },
   {
     id: 'track-order',
     group: 'feature',
@@ -372,23 +405,27 @@ const BREW_AND_FEATURE_SHORTCUTS: SearchShortcut[] = [
 ];
 
 const TRENDING_TERMS_VI = [
+  'Điều rang muối',
+  'Mắc ca',
+  'Combo tiết kiệm',
+  'Dinh dưỡng 7 ngày',
   'Đậm vị ít chua',
-  'Quà tặng 300k',
-  'Pha máy Espresso',
+  'Bột cacao',
   'Phin giấy',
-  'Thơm thanh Arabica',
-  'Bida',
-  'Tra cứu đơn',
+  'Quà tặng 300k',
 ];
 const TRENDING_TERMS_EN = [
+  'Salted Cashews',
+  'Macadamias',
+  'Combo Builder',
+  '7-Day Nutrition',
   'Bold low acid',
-  'Gift under 300k',
-  'Espresso machine',
+  'Cacao powder',
   'Drip Bag',
-  'Floral Arabica',
-  'Billiards',
-  'Track Order',
+  'Gift under 300k',
 ];
+
+const RECENT_SEARCH_KEY = 'roar_recent_searches';
 
 function foldText(str: string): string {
   return String(str || '')
@@ -411,6 +448,7 @@ interface ParsedSearchIntent {
   drip: boolean;
   coldbrew: boolean;
   gift: boolean;
+  nutsSnacks: boolean;
   summaryVi: string;
   summaryEn: string;
 }
@@ -428,6 +466,7 @@ function parseSearchIntent(q: string): ParsedSearchIntent {
     drip: false,
     coldbrew: false,
     gift: false,
+    nutsSnacks: false,
     summaryVi: '',
     summaryEn: '',
   };
@@ -455,9 +494,14 @@ function parseSearchIntent(q: string): ParsedSearchIntent {
   const drip = /(phin giay|drip|tui loc)/.test(q);
   const coldbrew = /(cold brew|coldbrew|u lanh|pour over|v60)/.test(q);
   const gift = /(qua tang|voucher|gift|tang qua|ly su|binh giu nhiet|non|du |tote|merch)/.test(q);
+  const nutsSnacks = /(hat |dieu|mac ca|macadamia|hanh nhan|almond|oc cho|walnut|bi xanh|pumpkin|de cuoi|pistachio|ko nia|xoai|mango|nho |raisin|granola|banh hat|cacao|cocoa|eat clean|an vat|snack)/.test(q);
 
   const labelsVi: string[] = [];
   const labelsEn: string[] = [];
+  if (nutsSnacks) {
+    labelsVi.push('Hạt, Đồ ăn nhẹ & Cacao');
+    labelsEn.push('Nuts, Snacks & Cacao');
+  }
   if (gift) {
     labelsVi.push('Quà tặng & Voucher');
     labelsEn.push('Gifts & Vouchers');
@@ -512,6 +556,7 @@ function parseSearchIntent(q: string): ParsedSearchIntent {
     drip,
     coldbrew,
     gift,
+    nutsSnacks,
     summaryVi: labelsVi.join(' · '),
     summaryEn: labelsEn.join(' · '),
   };
@@ -522,11 +567,123 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({ open, onCl
   const { formatPrice, addToCart, showToast } = useStore();
   const navigate = useNavigate();
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const recognitionRef = useRef<any>(null);
 
   const [query, setQuery] = useState('');
   const [products, setProducts] = useState<Product[]>([]);
   const [articles, setArticles] = useState<any[]>([]);
   const [activeIndex, setActiveIndex] = useState(0);
+  const [listening, setListening] = useState(false);
+  const [recentSearches, setRecentSearches] = useState<string[]>(() => {
+    try {
+      const raw = typeof window !== 'undefined' ? window.localStorage.getItem(RECENT_SEARCH_KEY) : null;
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.filter((s) => typeof s === 'string').slice(0, 6) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const saveRecentSearch = (term: string) => {
+    const clean = term.trim();
+    if (clean.length < 2) return;
+    setRecentSearches((prev) => {
+      const next = [clean, ...prev.filter((item) => item.toLowerCase() !== clean.toLowerCase())].slice(0, 6);
+      try {
+        window.localStorage.setItem(RECENT_SEARCH_KEY, JSON.stringify(next));
+      } catch {
+        // silent
+      }
+      return next;
+    });
+  };
+
+  const removeRecentSearch = (term: string) => {
+    setRecentSearches((prev) => {
+      const next = prev.filter((item) => item !== term);
+      try {
+        window.localStorage.setItem(RECENT_SEARCH_KEY, JSON.stringify(next));
+      } catch {
+        // silent
+      }
+      return next;
+    });
+  };
+
+  const clearRecentSearches = () => {
+    setRecentSearches([]);
+    try {
+      window.localStorage.removeItem(RECENT_SEARCH_KEY);
+    } catch {
+      // silent
+    }
+  };
+
+  const stopVoiceSearch = () => {
+    try {
+      recognitionRef.current?.stop?.();
+    } catch {
+      // silent
+    }
+    recognitionRef.current = null;
+    setListening(false);
+  };
+
+  const toggleVoiceSearch = () => {
+    if (listening) {
+      stopVoiceSearch();
+      return;
+    }
+    const SpeechRec =
+      typeof window !== 'undefined'
+        ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
+        : null;
+    if (!SpeechRec) {
+      showToast(
+        t(
+          'Trình duyệt hiện tại chưa hỗ trợ tìm kiếm giọng nói.',
+          'Voice search is not supported in this browser.'
+        )
+      );
+      return;
+    }
+    try {
+      const rec = new SpeechRec();
+      rec.lang = lang === 'vi' ? 'vi-VN' : 'en-US';
+      rec.interimResults = true;
+      rec.maxAlternatives = 1;
+      rec.onstart = () => setListening(true);
+      rec.onresult = (event: any) => {
+        let transcript = '';
+        for (let i = event.resultIndex; i < event.results.length; i += 1) {
+          transcript += event.results[i][0]?.transcript || '';
+        }
+        const cleaned = transcript.trim();
+        if (cleaned) {
+          setQuery(cleaned);
+          if (event.results[event.results.length - 1]?.isFinal) {
+            saveRecentSearch(cleaned);
+          }
+        }
+      };
+      rec.onerror = () => {
+        setListening(false);
+        recognitionRef.current = null;
+      };
+      rec.onend = () => {
+        setListening(false);
+        recognitionRef.current = null;
+      };
+      recognitionRef.current = rec;
+      rec.start();
+    } catch {
+      setListening(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!open && listening) stopVoiceSearch();
+  }, [open, listening]);
 
   useEffect(() => {
     if (!open) return;
@@ -577,6 +734,10 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({ open, onCl
           const isRobustaLike = /(robusta|culi|bold|dam|phin)/.test(hay);
           const isArabicaLike = /(arabica|cau dat|hoa qua|floral|signature|reserve|chua thanh)/.test(hay);
 
+          if (searchIntent.nutsSnacks) {
+            if (p.category === 'nuts_snacks_cacao') score += 60;
+            else score -= 10;
+          }
           if (searchIntent.gift) {
             if (isGiftItem) score += 55;
             else score -= 12;
@@ -695,6 +856,8 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({ open, onCl
   if (!open) return null;
 
   const go = (path: string) => {
+    if (query.trim().length >= 2) saveRecentSearch(query.trim());
+    stopVoiceSearch();
     onClose();
     navigate(localePath(path));
   };
@@ -716,29 +879,46 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({ open, onCl
       <div className="fixed inset-0 bg-black/60 backdrop-blur-xs" onClick={onClose} />
       <div className="relative w-full max-w-2xl rounded-2xl bg-white dark:bg-[#131F19] border border-[#202020]/15 dark:border-[#C6A667]/30 shadow-2xl overflow-hidden flex flex-col max-h-[82vh]">
         {/* Search Input Header */}
-        <div className="px-4 py-3.5 border-b border-[#202020]/10 dark:border-white/10 flex items-center gap-3 bg-[#F8F5EF]/70 dark:bg-[#0E1512]">
+        <div className="px-4 py-3.5 border-b border-[#202020]/10 dark:border-white/10 flex items-center gap-2.5 bg-[#F8F5EF]/70 dark:bg-[#0E1512]">
           <Search className="w-4 h-4 text-[#00552B] dark:text-[#C6A667] shrink-0" />
           <input
             ref={inputRef}
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder={t(
-              `Thử gõ "đậm vị ít chua", "quà tặng 300k", bài viết, ${totalGamesCount} game...`,
-              `Try "bold low acid", "gift under 300k", guides, ${totalGamesCount} games...`
-            )}
-            className="flex-1 bg-transparent text-sm text-[#202020] dark:text-[#F1EFEA] placeholder:text-[#202020]/45 dark:placeholder:text-white/40 focus:outline-none"
+            placeholder={
+              listening
+                ? t('Đang lắng nghe giọng nói của bạn...', 'Listening to your voice...')
+                : t(
+                    `Tìm cà phê, điều rang muối, mắc ca, cacao, combo, ${totalGamesCount} game...`,
+                    `Search coffee, cashews, macadamias, cacao, combos, ${totalGamesCount} games...`
+                  )
+            }
+            className="flex-1 bg-transparent text-sm text-[#202020] dark:text-[#F1EFEA] placeholder:text-[#202020]/45 dark:placeholder:text-white/40 focus:outline-none min-w-0"
           />
           {query && (
             <button
               type="button"
               onClick={() => setQuery('')}
               aria-label={t('Xóa từ khóa', 'Clear query')}
-              className="p-1 text-[#202020]/50 dark:text-white/50 hover:text-[#202020] dark:hover:text-white cursor-pointer"
+              className="p-1.5 text-[#202020]/50 dark:text-white/50 hover:text-[#202020] dark:hover:text-white cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
           )}
+          <button
+            type="button"
+            onClick={toggleVoiceSearch}
+            aria-label={t('Tìm bằng giọng nói', 'Voice search')}
+            title={t('Tìm bằng giọng nói (Tiếng Việt / English)', 'Voice search')}
+            className={`p-2 rounded-lg transition-colors cursor-pointer shrink-0 ${
+              listening
+                ? 'bg-red-600 text-white animate-pulse'
+                : 'bg-[#00552B]/10 dark:bg-[#C6A667]/15 text-[#00552B] dark:text-[#C6A667] hover:bg-[#00552B] hover:text-white'
+            }`}
+          >
+            {listening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+          </button>
           <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[10px] font-mono text-[#202020]/55 dark:text-white/55 border border-[#202020]/15 dark:border-white/15 rounded">
             ESC
           </kbd>
@@ -752,6 +932,45 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({ open, onCl
           </button>
         </div>
 
+        {/* Recent Search History */}
+        {recentSearches.length > 0 && !query && (
+          <div className="px-4 py-2 border-b border-[#202020]/8 dark:border-white/10 flex flex-wrap items-center gap-1.5 bg-[#F8F5EF]/40 dark:bg-[#0E1512]/50">
+            <Clock className="w-3.5 h-3.5 text-[#202020]/50 dark:text-white/50 shrink-0" />
+            <span className="text-[11px] font-medium text-[#202020]/55 dark:text-white/55 mr-0.5">
+              {t('Gần đây:', 'Recent:')}
+            </span>
+            {recentSearches.map((term) => (
+              <span
+                key={term}
+                className="inline-flex items-center rounded-md bg-white dark:bg-[#131F19] border border-[#202020]/10 dark:border-white/10 text-[11px] text-[#202020]/80 dark:text-[#F1EFEA]/85 overflow-hidden"
+              >
+                <button
+                  type="button"
+                  onClick={() => setQuery(term)}
+                  className="px-2 py-0.5 hover:text-[#00552B] dark:hover:text-[#C6A667] cursor-pointer"
+                >
+                  {term}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => removeRecentSearch(term)}
+                  aria-label={t('Xóa khỏi lịch sử', 'Remove from history')}
+                  className="px-1 py-0.5 text-[#202020]/40 dark:text-white/40 hover:text-red-600 cursor-pointer"
+                >
+                  <X className="w-2.5 h-2.5" />
+                </button>
+              </span>
+            ))}
+            <button
+              type="button"
+              onClick={clearRecentSearches}
+              className="ml-auto text-[10px] font-medium text-[#202020]/50 dark:text-white/50 hover:text-red-600 cursor-pointer"
+            >
+              {t('Xóa hết', 'Clear all')}
+            </button>
+          </div>
+        )}
+
         {/* Trending & Smart Intent Chips (Wrapped, Never Clipped) */}
         <div className="px-4 py-2 border-b border-[#202020]/8 dark:border-white/10 flex flex-wrap items-center gap-1.5 bg-white dark:bg-[#131F19]">
           <TrendingUp className="w-3.5 h-3.5 text-[#00552B] dark:text-[#C6A667] shrink-0" />
@@ -759,7 +978,10 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({ open, onCl
             <button
               key={term}
               type="button"
-              onClick={() => setQuery(term)}
+              onClick={() => {
+                setQuery(term);
+                saveRecentSearch(term);
+              }}
               className="px-2.5 py-1 rounded-md text-[11px] font-medium bg-[#F8F5EF] dark:bg-[#0E1512] text-[#202020]/80 dark:text-[#F1EFEA]/80 hover:bg-[#00552B] hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               {term}
@@ -867,6 +1089,9 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({ open, onCl
                                   variantLabel: firstVar?.label || 'Standard',
                                   unitPriceVnd: priceVnd,
                                   unitPriceUsd: priceUsd,
+                                  baseUnitPriceVnd: priceVnd,
+                                  baseUnitPriceUsd: priceUsd,
+                                  category: p.category,
                                   quantity: 1,
                                   imageKey: firstVar?.imageKey || p.image_key,
                                 });

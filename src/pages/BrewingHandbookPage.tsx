@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, BookOpen, Clock, Coffee, Droplets, Search, ShoppingBag, Sparkles, Thermometer } from 'lucide-react';
+import { ArticleAudioReader } from '../components/ArticleAudioReader';
 import { LiveBrewTimer } from '../components/LiveBrewTimer';
 import { MediaImage } from '../components/MediaImage';
 import { MyTastingNotebook } from '../components/MyTastingNotebook';
@@ -165,6 +166,23 @@ export const BrewingHandbookPage: React.FC = () => {
               <p className="text-base text-[#202020]/75 dark:text-[#F1EFEA]/75 leading-relaxed">
                 {lang === 'vi' ? selectedArticle.excerptVi : selectedArticle.excerptEn}
               </p>
+
+              <ArticleAudioReader
+                articleId={`handbook-${selectedArticle.slug}`}
+                title={lang === 'vi' ? selectedArticle.titleVi : selectedArticle.titleEn}
+                excerpt={lang === 'vi' ? selectedArticle.excerptVi : selectedArticle.excerptEn}
+                content={[
+                  ...(lang === 'vi' ? selectedArticle.introVi : selectedArticle.introEn),
+                  ...(lang === 'vi' ? selectedArticle.stepsVi : selectedArticle.stepsEn).map(
+                    (s, i) => `${lang === 'vi' ? `Bước ${i + 1}` : `Step ${i + 1}`}. ${s}`
+                  ),
+                  `${lang === 'vi' ? 'Mẹo Barista' : 'Barista Tip'}. ${
+                    lang === 'vi' ? selectedArticle.baristaTipVi : selectedArticle.baristaTipEn
+                  }`,
+                ].join('\n\n')}
+                lang={lang}
+                readMinutes={selectedArticle.readMinutes}
+              />
             </header>
 
             <div className="aspect-[16/10] rounded-2xl overflow-hidden bg-[#EFECE4] dark:bg-[#121C17] border border-[#202020]/10 dark:border-white/10">

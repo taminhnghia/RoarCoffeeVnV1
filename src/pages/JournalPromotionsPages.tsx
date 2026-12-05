@@ -33,6 +33,8 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { ArticleAudioReader } from '../components/ArticleAudioReader';
+import { JournalEngagementSuite } from '../components/JournalEngagementSuite';
 import { JournalCharts } from '../components/JournalCharts';
 import { JournalFlowchart } from '../components/JournalFlowchart';
 import { MediaImage } from '../components/MediaImage';
@@ -712,7 +714,7 @@ export const JournalPage: React.FC = () => {
       <section className="rounded-2xl bg-[#0B140F] text-[#F8F5EF] p-5 sm:p-7 border border-[#C6A667]/25 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
         <div className="lg:col-span-7 space-y-4">
           <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono uppercase tracking-[0.2em] text-[#C6A667]">
-            <span>ROAR COFFEE JOURNAL · B001–B050</span>
+            <span>ROAR COFFEE JOURNAL · B001–B080</span>
             <span>·</span>
             <span>ROOTS · ORIGINALITY · ARTISTRY · REFINEMENT</span>
           </div>
@@ -799,8 +801,8 @@ export const JournalPage: React.FC = () => {
           </div>
           <p className="text-xs text-[#202020]/65 dark:text-[#F1EFEA]/65">
             {t(
-              'Hệ thống tự động đóng dấu khi bạn đọc xong mỗi bài trong lộ trình B001–B050 và lưu danh sách bài yêu thích ngay trên máy.',
-              'Articles auto-stamp as read while you explore the B001–B050 curriculum, with bookmarks stored locally.'
+              'Hệ thống tự động đóng dấu khi bạn đọc xong mỗi bài trong lộ trình B001–B080 và lưu danh sách bài yêu thích ngay trên máy.',
+              'Articles auto-stamp as read while you explore the B001–B080 curriculum, with bookmarks stored locally.'
             )}
           </p>
         </div>
@@ -834,12 +836,12 @@ export const JournalPage: React.FC = () => {
         </div>
       </section>
 
-      {/* 2. 10-Pillar B001–B050 Learning Roadmap Explorer */}
+      {/* 2. 14-Pillar B001–B080 Learning Roadmap Explorer */}
       <section className="bg-white dark:bg-[#16221C] rounded-2xl border border-[#202020]/10 dark:border-white/10 p-5 sm:p-7 space-y-5">
         <ScrollReveal variant="header" className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <p className="text-[11px] font-mono uppercase tracking-[0.18em] text-[#00552B] dark:text-[#C6A667]">
-              {t('Lộ trình kiến thức 10 chuyên đề · B001–B050', '10-Pillar Curriculum Architecture · B001–B050')}
+              {t('Lộ trình kiến thức 14 chuyên đề · B001–B080', '14-Pillar Curriculum Architecture · B001–B080')}
             </p>
             <h2 className="text-xl font-bold text-[#202020] dark:text-[#F1EFEA]">
               {t('Bản Đồ Bài Viết Theo Hành Trình Học Tập', 'Structured Learning Path')}
@@ -850,7 +852,7 @@ export const JournalPage: React.FC = () => {
             onClick={() => setRoadmapOpen((v) => !v)}
             className="text-xs font-semibold text-[#00552B] dark:text-[#C6A667] hover:underline self-start sm:self-auto cursor-pointer"
           >
-            {roadmapOpen ? t('Thu gọn lộ trình ↑', 'Collapse Roadmap ↑') : t('Mở lộ trình B001–B050 ↓', 'Expand B001–B050 Roadmap ↓')}
+            {roadmapOpen ? t('Thu gọn lộ trình ↑', 'Collapse Roadmap ↑') : t('Mở lộ trình B001–B080 ↓', 'Expand B001–B080 Roadmap ↓')}
           </button>
         </ScrollReveal>
 
@@ -1453,6 +1455,8 @@ function parseRichArticleBody(
 
 export const JournalArticlePage: React.FC = () => {
   const { slug } = useParams<{ slug: string }>();
+  const navigate = useNavigate();
+  const [articleSearchParams] = useSearchParams();
   const { lang, t, localePath } = useI18n();
   const { setCustomBreadcrumb, addToCart, formatPrice, showToast } = useStore();
   const [article, setArticle] = useState<any>(null);
@@ -1628,12 +1632,19 @@ export const JournalArticlePage: React.FC = () => {
       imageUrl: fullImg,
     });
 
+    const galleryUrls = Array.isArray(article.gallery)
+      ? article.gallery
+          .map((g: any) => (g?.imageKey ? resolveMediaUrl(g.imageKey) : ''))
+          .filter(Boolean)
+          .map((u: string) => (u.startsWith('http') ? u : `${window.location.origin}${u}`))
+      : [];
+
     upsertJsonLd('roar-article-ld', {
       '@context': 'https://schema.org',
       '@type': 'Article',
       headline: titleText,
       description: excerptText,
-      image: [fullImg],
+      image: Array.from(new Set([fullImg, ...galleryUrls])),
       author: { '@type': 'Organization', name: article.author || 'ROAR COFFEE®' },
       publisher: { '@type': 'Organization', name: 'ROAR COFFEE®' },
       datePublished: article.published_at || '2026-01-01',
@@ -1709,6 +1720,16 @@ export const JournalArticlePage: React.FC = () => {
     const found = allArticles.find((a) => a.slug === candidate.slug);
     return found ? { ...candidate, article: found } : null;
   }, [nodeMeta, allArticles]);
+
+  const podcastNextArticle = useMemo(() => {
+    if (nextArticleNode?.article) return nextArticleNode.article;
+    if (!article?.slug || allArticles.length < 2) return null;
+    const idx = allArticles.findIndex((a) => a.slug === article.slug);
+    if (idx < 0) return allArticles[0] || null;
+    return allArticles[(idx + 1) % allArticles.length] || null;
+  }, [nextArticleNode, article?.slug, allArticles]);
+
+  const autoPlayAudio = articleSearchParams.get('autoplayAudio') === '1';
 
   if (!article) {
     return (
@@ -1797,6 +1818,29 @@ export const JournalArticlePage: React.FC = () => {
         <p className="text-base text-[#202020]/75 dark:text-[#F1EFEA]/75 leading-relaxed">
           {lang === 'vi' ? article.excerpt_vi : article.excerpt_en}
         </p>
+
+        {/* Dân Trí-style Editorial Audio Reader Bar with Podcast Auto-Next & Sleep Timer */}
+        <ArticleAudioReader
+          articleId={article.slug}
+          title={lang === 'vi' ? article.title_vi : article.title_en}
+          excerpt={lang === 'vi' ? article.excerpt_vi : article.excerpt_en}
+          content={lang === 'vi' ? article.content_vi : article.content_en}
+          lang={lang}
+          readMinutes={article.read_minutes}
+          nextArticleTitle={
+            podcastNextArticle
+              ? lang === 'vi'
+                ? podcastNextArticle.title_vi
+                : podcastNextArticle.title_en
+              : undefined
+          }
+          onAutoNext={
+            podcastNextArticle
+              ? () => navigate(localePath(`/journal/${podcastNextArticle.slug}?autoplayAudio=1`))
+              : undefined
+          }
+          autoPlayOnMount={autoPlayAudio}
+        />
 
         {/* Chill Reading Studio Controls */}
         <div className="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[#202020]/10 dark:border-white/10">
@@ -2152,6 +2196,20 @@ export const JournalArticlePage: React.FC = () => {
           </div>
         )}
       </div>
+
+      {/* Interactive Engagement Suite: 1-Click Recipe Kit, 3-Question Quiz (+15 pts), Reactions, Quote Card & Comments */}
+      <JournalEngagementSuite
+        slug={article.slug}
+        code={nodeMeta?.code}
+        pillarId={nodeMeta?.pillarId}
+        titleVi={article.title_vi}
+        titleEn={article.title_en}
+        excerptVi={article.excerpt_vi}
+        excerptEn={article.excerpt_en}
+        contentVi={article.content_vi}
+        contentEn={article.content_en}
+        products={allProducts}
+      />
 
       {/* Bottom Social Share Callout */}
       {shareMeta && (

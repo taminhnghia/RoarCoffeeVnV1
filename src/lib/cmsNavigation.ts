@@ -451,10 +451,10 @@ export const DEFAULT_CMS_MENUS: CmsMenuItem[] = [
         visible: true,
       },
 
-      // Group 5b: Hạt, Đồ ăn nhẹ & Cacao
+      // Group 5B: Hạt, Đồ ăn nhẹ & Cacao (22 SKUs · 44 Variants)
       {
         id: 'm-nuts-dm',
-        labelVi: 'Điều rang muối vỏ lụa',
+        labelVi: 'Điều rang muối vỏ lụa (ROAR-HT-DM)',
         labelEn: 'Salted Skin-on Cashews',
         path: '/product/dieu-rang-muoi-vo-lua',
         groupVi: 'Hạt, Đồ ăn nhẹ & Cacao',
@@ -463,7 +463,7 @@ export const DEFAULT_CMS_MENUS: CmsMenuItem[] = [
       },
       {
         id: 'm-nuts-dn',
-        labelVi: 'Điều nguyên vị tách vỏ',
+        labelVi: 'Điều nguyên vị tách vỏ (ROAR-HT-DN)',
         labelEn: 'Plain Cashew Kernels',
         path: '/product/dieu-nguyen-vi-tach-vo',
         groupVi: 'Hạt, Đồ ăn nhẹ & Cacao',
@@ -473,7 +473,7 @@ export const DEFAULT_CMS_MENUS: CmsMenuItem[] = [
       {
         id: 'm-nuts-mv23',
         labelVi: 'Mắc ca nứt vỏ size 23–26',
-        labelEn: 'Cracked In-shell Macadamias, Size 23–26',
+        labelEn: 'Cracked Macadamias 23–26',
         path: '/product/mac-ca-nut-vo-size-23-26',
         groupVi: 'Hạt, Đồ ăn nhẹ & Cacao',
         groupEn: 'Nuts, Snacks & Cacao',
@@ -489,9 +489,27 @@ export const DEFAULT_CMS_MENUS: CmsMenuItem[] = [
         visible: true,
       },
       {
+        id: 'm-nuts-fruit',
+        labelVi: 'Trái cây sấy · Granola · Bánh hạt',
+        labelEn: 'Dried Fruit · Granola · Nut Bites',
+        path: '/coffee/hat-do-an-nhe-cacao?sub_group=Granola%20%26%20B%C3%A1nh%20h%E1%BA%A1t',
+        groupVi: 'Hạt, Đồ ăn nhẹ & Cacao',
+        groupEn: 'Nuts, Snacks & Cacao',
+        visible: true,
+      },
+      {
+        id: 'm-nuts-cacao',
+        labelVi: 'Bột cacao nguyên chất 100%',
+        labelEn: '100% Pure Cacao Powder',
+        path: '/product/bot-cacao',
+        groupVi: 'Hạt, Đồ ăn nhẹ & Cacao',
+        groupEn: 'Nuts, Snacks & Cacao',
+        visible: true,
+      },
+      {
         id: 'm-nuts-all',
-        labelVi: 'Tất cả Hạt, Đồ ăn nhẹ & Cacao (22 SP) →',
-        labelEn: 'All Nuts, Snacks & Cacao (22 Items) →',
+        labelVi: 'Tất cả 22 sản phẩm Hạt, Đồ ăn nhẹ & Cacao →',
+        labelEn: 'All 22 Nuts, Snacks & Cacao →',
         path: '/coffee/hat-do-an-nhe-cacao',
         groupVi: 'Hạt, Đồ ăn nhẹ & Cacao',
         groupEn: 'Nuts, Snacks & Cacao',
@@ -1002,18 +1020,18 @@ export const DEFAULT_CMS_MENUS: CmsMenuItem[] = [
   { id: 'qb-green', location: 'header_quickbar', labelVi: 'Cà phê Nhân Xanh', labelEn: 'Green Coffee', path: '/coffee/green-coffee', visible: true },
   { id: 'qb-instant', location: 'header_quickbar', labelVi: 'Cà phê Hòa Tan', labelEn: 'Instant Coffee', path: '/coffee/instant', visible: true },
   { id: 'qb-pepper', location: 'header_quickbar', labelVi: 'Tiêu Tây Nguyên', labelEn: 'Highland Pepper', path: '/coffee/pepper', visible: true },
-  { id: 'qb-nuts-snacks-cacao', location: 'header_quickbar', labelVi: 'Hạt, Đồ ăn nhẹ & Cacao', labelEn: 'Nuts, Snacks & Cacao', path: '/coffee/hat-do-an-nhe-cacao', visible: true },
+  { id: 'qb-nuts-snacks', location: 'header_quickbar', labelVi: 'Hạt, Đồ ăn nhẹ & Cacao', labelEn: 'Nuts, Snacks & Cacao', path: '/coffee/hat-do-an-nhe-cacao', visible: true },
+  { id: 'qb-combo-builder', location: 'header_quickbar', labelVi: 'Tự Chọn Combo (-15%)', labelEn: 'Mix & Match (-15%)', path: '/combo-tiet-kiem', visible: true },
+  { id: 'qb-nutrition-planner', location: 'header_quickbar', labelVi: 'Thực đơn 7 ngày', labelEn: '7-Day Nutrition', path: '/dinh-duong-7-ngay', visible: true },
   { id: 'qb-vouchers', location: 'header_quickbar', labelVi: 'Gift Voucher', labelEn: 'Gift Voucher', path: '/coffee/gift-vouchers', visible: true },
   { id: 'qb-coffeelab', location: 'header_quickbar', labelVi: 'ROAR Coffee Lab', labelEn: 'ROAR Coffee Lab', path: '/coffee-lab', visible: true },
   { id: 'qb-community', location: 'header_quickbar', labelVi: 'Cộng đồng & Hợp Gu', labelEn: 'Community & Match', path: '/community', visible: true },
   { id: 'qb-roarcube', location: 'header_quickbar', labelVi: 'ROAR Play & Win · Kho Game', labelEn: 'ROAR Play & Win · Games', path: '/play', visible: true },
   { id: 'qb-market-prices', location: 'header_quickbar', labelVi: 'Giá thị trường', labelEn: 'Market Prices', path: '/gia-thi-truong', visible: true },
-  { id: 'qb-ops-realtime', location: 'header_quickbar', labelVi: 'Kho & Doanh thu Live', labelEn: 'Live Inventory & Revenue', path: '/quan-ly-kho-doanh-thu', visible: true },
   { id: 'qb-shop', location: 'header_quickbar', labelVi: 'Tất cả sản phẩm', labelEn: 'All Products', path: '/shop', visible: true },
 
   // Footer Explore
   { id: 'fe-shop', location: 'footer_explore', labelVi: 'Cửa hàng cà phê', labelEn: 'Coffee Shop', path: '/shop', visible: true },
-  { id: 'fe-ops-realtime', location: 'footer_explore', labelVi: 'Quản lý Kho & Doanh thu Live', labelEn: 'Live Inventory & Revenue', path: '/quan-ly-kho-doanh-thu', visible: true },
   { id: 'fe-green', location: 'footer_explore', labelVi: 'Cà phê nhân xanh S14/S16/S18', labelEn: 'Green Coffee S14/S16/S18', path: '/coffee/green-beans', visible: true },
   { id: 'fe-market-prices', location: 'footer_explore', labelVi: 'Giá thị trường', labelEn: 'Market Prices', path: '/gia-thi-truong', visible: true },
   { id: 'fe-b2b', location: 'footer_explore', labelVi: 'Hợp tác B2B & Xuất khẩu', labelEn: 'B2B & Export', path: '/partners', visible: true },
@@ -1090,12 +1108,12 @@ export const DEFAULT_CMS_CATEGORIES: CmsCategoryItem[] = [
   },
   {
     id: 'cat-nuts-snacks-cacao',
-    slug: 'hat-do-an-nhe-cacao',
+    slug: 'nuts_snacks_cacao',
     nameVi: 'Hạt, Đồ ăn nhẹ & Cacao',
     nameEn: 'Nuts, Snacks & Cacao',
     type: 'product',
-    descriptionVi: '22 sản phẩm Hạt, Trái cây sấy, Granola & Bánh hạt và Cacao pha chế',
-    descriptionEn: '22 curated Nuts, Dried Fruit, Granola & Nut Snacks, and Cacao Powder items',
+    descriptionVi: '22 sản phẩm (44 biến thể): Hạt dinh dưỡng, Trái cây sấy, Granola, Bánh hạt & Bột Cacao nguyên chất',
+    descriptionEn: '22 products (44 active variants): Curated nuts, dried fruit, granola, nut bites & pure cacao',
     visible: true,
   },
   {
@@ -1169,7 +1187,8 @@ export const QUICK_CMS_PAGES = [
   { labelVi: 'Ma trận Nhân xanh B2B (27 SKU)', labelEn: 'B2B Green Matrix (27 SKUs)', path: '/coffee/green-beans' },
   { labelVi: 'Cà phê Hòa tan', labelEn: 'Instant Coffee', path: '/coffee/instant' },
   { labelVi: 'Tiêu Đen & Tiêu Sọ Tây Nguyên', labelEn: 'Highland Pepper', path: '/coffee/pepper' },
-  { labelVi: 'Hạt, Đồ ăn nhẹ & Cacao', labelEn: 'Nuts, Snacks & Cacao', path: '/coffee/hat-do-an-nhe-cacao' },
+  { labelVi: 'Hạt, Đồ ăn nhẹ & Cacao (22 SKUs)', labelEn: 'Nuts, Snacks & Cacao', path: '/coffee/hat-do-an-nhe-cacao' },
+  { labelVi: 'Trung tâm Tồn kho & Doanh thu (/ops)', labelEn: 'Real-Time Ops Center (/ops)', path: '/ops' },
   { labelVi: 'Thẻ Quà Tặng Gift Voucher', labelEn: 'Gift Voucher', path: '/coffee/gift-vouchers' },
   { labelVi: 'Signature Reserve', labelEn: 'Signature Reserve', path: '/signature-reserve' },
   { labelVi: '8 Linh Vật Bản Sắc', labelEn: '8 Personalities', path: '/personalities' },
@@ -1271,38 +1290,6 @@ export function parseCmsMenus(rawJson?: string): CmsMenuItem[] {
         result.push(marketQuick);
       }
     }
-    if (!result.some((m) => m.location === 'header_quickbar' && m.path === '/quan-ly-kho-doanh-thu')) {
-      const shopIdx = result.findIndex((m) => m.location === 'header_quickbar' && m.path === '/shop');
-      const opsQuick: CmsMenuItem = {
-        id: 'qb-ops-realtime',
-        location: 'header_quickbar',
-        labelVi: 'Kho & Doanh thu Live',
-        labelEn: 'Live Inventory & Revenue',
-        path: '/quan-ly-kho-doanh-thu',
-        visible: true,
-      };
-      if (shopIdx >= 0) {
-        result.splice(shopIdx, 0, opsQuick);
-      } else {
-        result.push(opsQuick);
-      }
-    }
-    if (!result.some((m) => m.location === 'header_quickbar' && m.path === '/coffee/hat-do-an-nhe-cacao')) {
-      const pepperIdx = result.findIndex((m) => m.location === 'header_quickbar' && m.path === '/coffee/pepper');
-      const nutsQuick: CmsMenuItem = {
-        id: 'qb-nuts-snacks-cacao',
-        location: 'header_quickbar',
-        labelVi: 'Hạt, Đồ ăn nhẹ & Cacao',
-        labelEn: 'Nuts, Snacks & Cacao',
-        path: '/coffee/hat-do-an-nhe-cacao',
-        visible: true,
-      };
-      if (pepperIdx >= 0) {
-        result.splice(pepperIdx + 1, 0, nutsQuick);
-      } else {
-        result.push(nutsQuick);
-      }
-    }
     // Backward-compat upgrade: ensure Cà Phê Hạt Rang is split into its own category group under m-coffee
     const coffeeMenu = result.find((m) => m.location === 'header' && m.id === 'm-coffee');
     if (coffeeMenu && Array.isArray(coffeeMenu.children)) {
@@ -1398,6 +1385,60 @@ export function parseCmsMenus(rawJson?: string): CmsMenuItem[] {
           coffeeMenu.children.push(...defaultMerchItems);
         }
       }
+
+      // Backward-compat upgrade: ensure Hạt, Đồ ăn nhẹ & Cacao appears in m-coffee mega-menu
+      const hasNutsGroup = coffeeMenu.children.some((c) => c.path === '/coffee/hat-do-an-nhe-cacao' || c.id === 'm-nuts-all');
+      if (!hasNutsGroup && defaultCoffee?.children) {
+        const defaultNutsItems = defaultCoffee.children.filter((c) => c.groupVi === 'Hạt, Đồ ăn nhẹ & Cacao');
+        const firstGiftIdx = coffeeMenu.children.findIndex((c) =>
+          (c.groupVi || '').toLowerCase().includes('quà tặng')
+        );
+        if (firstGiftIdx >= 0) {
+          coffeeMenu.children.splice(firstGiftIdx, 0, ...defaultNutsItems);
+        } else {
+          coffeeMenu.children.push(...defaultNutsItems);
+        }
+      }
+    }
+    // Backward-compat upgrade: ensure Hạt, Đồ ăn nhẹ & Cacao appears in header_quickbar
+    if (!result.some((m) => m.location === 'header_quickbar' && m.path === '/coffee/hat-do-an-nhe-cacao')) {
+      const pepperIdx = result.findIndex((m) => m.location === 'header_quickbar' && m.path === '/coffee/pepper');
+      const nutsQuickItem: CmsMenuItem = {
+        id: 'qb-nuts-snacks',
+        location: 'header_quickbar',
+        labelVi: 'Hạt, Đồ ăn nhẹ & Cacao',
+        labelEn: 'Nuts, Snacks & Cacao',
+        path: '/coffee/hat-do-an-nhe-cacao',
+        visible: true,
+      };
+      if (pepperIdx >= 0) result.splice(pepperIdx + 1, 0, nutsQuickItem);
+      else result.push(nutsQuickItem);
+    }
+    if (!result.some((m) => m.location === 'header_quickbar' && m.path === '/combo-tiet-kiem')) {
+      const nutsIdx = result.findIndex((m) => m.location === 'header_quickbar' && m.path === '/coffee/hat-do-an-nhe-cacao');
+      const comboQuickItem: CmsMenuItem = {
+        id: 'qb-combo-builder',
+        location: 'header_quickbar',
+        labelVi: 'Tự Chọn Combo (-15%)',
+        labelEn: 'Mix & Match (-15%)',
+        path: '/combo-tiet-kiem',
+        visible: true,
+      };
+      if (nutsIdx >= 0) result.splice(nutsIdx + 1, 0, comboQuickItem);
+      else result.push(comboQuickItem);
+    }
+    if (!result.some((m) => m.location === 'header_quickbar' && m.path === '/dinh-duong-7-ngay')) {
+      const comboIdx = result.findIndex((m) => m.location === 'header_quickbar' && m.path === '/combo-tiet-kiem');
+      const nutritionQuickItem: CmsMenuItem = {
+        id: 'qb-nutrition-planner',
+        location: 'header_quickbar',
+        labelVi: 'Thực đơn 7 ngày',
+        labelEn: '7-Day Nutrition',
+        path: '/dinh-duong-7-ngay',
+        visible: true,
+      };
+      if (comboIdx >= 0) result.splice(comboIdx + 1, 0, nutritionQuickItem);
+      else result.push(nutritionQuickItem);
     }
     // Backward-compat upgrade: redirect standalone ROAR Cube 3D menu shortcuts into full ROAR Play & Win (/play)
     for (const m of result) {

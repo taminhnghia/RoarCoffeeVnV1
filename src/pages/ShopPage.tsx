@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowRight, Check, ChevronLeft, ChevronRight, Compass, Eye, Gamepad2, Gift, Heart, Printer, Scale, ScanBarcode, Search, Sparkles, Table2, Tag, X } from 'lucide-react';
+import { ArrowRight, Check, ChevronLeft, ChevronRight, Compass, Eye, Gamepad2, Gift, Heart, Layers, Printer, Scale, ScanBarcode, Search, Share2, Sparkles, Table2, Tag, Utensils, X } from 'lucide-react';
 import { BarcodeScannerModal } from '../components/BarcodeScannerModal';
 import { GiftVoucherModal } from '../components/GiftVoucherModal';
 import { MediaImage } from '../components/MediaImage';
@@ -14,22 +14,14 @@ import { type Product, useStore } from '../context/StoreContext';
 import { parseCategoryBanners } from '../lib/categoryBanners';
 import { useCompareProducts } from '../lib/compareStore';
 import { localizeCoffeeType, localizeVariantLabel } from '../lib/i18nHelpers';
+import { getProductGallery } from '../lib/media';
 import { isProductTasteMatch, readTasteDna } from '../lib/memberPreferences';
-import { getTierPriceRange, resolveVolumeTier } from '../lib/pricing';
+import { applyRetailPackDiscount, getTierPriceRange, resolveVolumeTier } from '../lib/pricing';
 import { printB2BQuoteSheet, printBrandCatalogue } from '../lib/printDocuments';
 import { fetchProductsWithFallback } from '../lib/staticFallback';
 import { TOTAL_GAMES_COUNT } from '../lib/gamesCatalog';
 import { prefetchRoute } from '../lib/routePrefetch';
 import { isGiftOrVoucherOrMerchProduct } from '../lib/dossiers/merchandiseDossiers';
-import {
-  NUTS_SNACKS_CATEGORY_KEY,
-  NUTS_SNACKS_GROUPS,
-  getDefaultVariantIndex,
-  getProductSellablePriceSummary,
-  getVariantAvailabilityMeta,
-  isVariantBuyable,
-  normalizeCategoryParam as normalizeSharedCategoryParam,
-} from '../../shared/nutsSnacksCatalog';
 
 function deriveMiniSensory(p: Product): { body: number; aroma: number; sweet: number } {
   const txt = `${p.name_vi} ${p.coffee_type} ${p.roast_profile_vi} ${p.tasting_notes_vi} ${p.processing_method}`.toLowerCase();
@@ -44,23 +36,23 @@ function deriveMiniSensory(p: Product): { body: number; aroma: number; sweet: nu
 }
 
 interface ShopPageProps {
-  defaultCategory?:
-    | 'all'
-    | 'roasted'
-    | 'roasted_beans'
-    | 'drip_bag'
-    | 'instant'
-    | 'pepper'
-    | 'nuts_snacks_cacao'
-    | 'green_bean'
-    | 'gift_voucher';
+  defaultCategory?: 'all' | 'roasted' | 'roasted_beans' | 'drip_bag' | 'instant' | 'nuts_snacks_cacao' | 'pepper' | 'green_bean' | 'gift_voucher';
 }
 
 function normalizeCategoryParam(cat: string | null | undefined): string | null {
   if (!cat) return null;
-  const normalized = normalizeSharedCategoryParam(cat);
-  return normalized || null;
+  if (cat === 'ca-phe-phin-giay' || cat === 'drip-bag') return 'drip_bag';
+  if (cat === 'hat-do-an-nhe-cacao' || cat === 'nuts-snacks-cacao') return 'nuts_snacks_cacao';
+  return cat;
 }
+
+const NUTS_SUB_GROUP_OPTIONS = [
+  { id: 'all', vi: 'Tất cả (22)', en: 'All (22)' },
+  { id: 'Hạt', vi: 'Hạt', en: 'Nuts' },
+  { id: 'Trái cây sấy', vi: 'Trái cây sấy', en: 'Dried Fruit' },
+  { id: 'Granola & Bánh hạt', vi: 'Granola & Bánh hạt', en: 'Granola & Nut Snacks' },
+  { id: 'Cacao pha chế', vi: 'Cacao pha chế', en: 'Cacao Powder' },
+];
 
 export const ShopPage: React.FC<ShopPageProps> = ({ defaultCategory = 'all' }) => {
   const { lang, t, localePath } = useI18n();
@@ -70,12 +62,12 @@ export const ShopPage: React.FC<ShopPageProps> = ({ defaultCategory = 'all' }) =
 
   const urlCat = normalizeCategoryParam(searchParams.get('category'));
   const [category, setCategory] = useState<string>(urlCat || defaultCategory);
+  const [subGroupFilter, setSubGroupFilter] = useState<string>(searchParams.get('sub_group') || 'all');
   const [search, setSearch] = useState<string>(searchParams.get('q') || '');
   const [mascotFilter, setMascotFilter] = useState<string>('');
   const [gcTypeFilter, setGcTypeFilter] = useState<string>(searchParams.get('type') || 'all');
   const [gcScreenFilter, setGcScreenFilter] = useState<string>(searchParams.get('screen') || 'all');
   const [gcProcFilter, setGcProcFilter] = useState<string>(searchParams.get('proc') || 'all');
-  const [nutsGroupFilter, setNutsGroupFilter] = useState<string>(searchParams.get('group') || 'all');
   const [kgByProduct, setKgByProduct] = useState<Record<number, number>>({});
   const [variantByProduct, setVariantByProduct] = useState<Record<number, number>>({});
   const [products, setProducts] = useState<Product[]>([]);
@@ -87,9 +79,18 @@ export const ShopPage: React.FC<ShopPageProps> = ({ defaultCategory = 'all' }) =
   const [quickViewProduct, setQuickViewProduct] = useState<Product | null>(null);
   const [qvVariantIdx, setQvVariantIdx] = useState(0);
   const [qvQty, setQvQty] = useState(1);
+  const [qvImageIdx, setQvImageIdx] = useState(0);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [tasteMatchOnly, setTasteMatchOnly] = useState(false);
   const [tasteDna, setTasteDna] = useState(() => readTasteDna(user?.id));
+  const sharedWishlistSlugs = useMemo(() => {
+    const raw = searchParams.get('wishlist');
+    if (!raw) return [];
+    return raw
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }, [searchParams]);
 
   useEffect(() => {
     setTasteDna(readTasteDna(user?.id));
@@ -98,10 +99,21 @@ export const ShopPage: React.FC<ShopPageProps> = ({ defaultCategory = 'all' }) =
     return () => window.removeEventListener('roar:taste-dna-updated', onDnaUpdate);
   }, [user?.id]);
 
+  useEffect(() => {
+    setQvImageIdx(0);
+  }, [quickViewProduct?.id, qvVariantIdx]);
+
   const displayedProducts = useMemo(() => {
-    if (!tasteMatchOnly || !tasteDna) return products;
-    return products.filter((p) => isProductTasteMatch(p, tasteDna));
-  }, [products, tasteMatchOnly, tasteDna]);
+    let list = products;
+    if (sharedWishlistSlugs.length > 0) {
+      const slugSet = new Set(sharedWishlistSlugs);
+      list = list.filter((p) => slugSet.has(p.slug));
+    }
+    if (tasteMatchOnly && tasteDna) {
+      list = list.filter((p) => isProductTasteMatch(p, tasteDna));
+    }
+    return list;
+  }, [products, sharedWishlistSlugs, tasteMatchOnly, tasteDna]);
 
   const handleToggleCompare = (product: Product) => {
     const res = toggleCompareItem(product);
@@ -123,9 +135,6 @@ export const ShopPage: React.FC<ShopPageProps> = ({ defaultCategory = 'all' }) =
   useEffect(() => {
     setCategory(urlCat || defaultCategory);
     setCatBannerIdx(0);
-    if ((urlCat || defaultCategory) !== NUTS_SNACKS_CATEGORY_KEY) {
-      setNutsGroupFilter('all');
-    }
   }, [defaultCategory, urlCat]);
 
   useEffect(() => {
@@ -139,32 +148,31 @@ export const ShopPage: React.FC<ShopPageProps> = ({ defaultCategory = 'all' }) =
   useEffect(() => {
     const q = searchParams.get('q');
     if (q !== null) setSearch(q);
+    setSubGroupFilter(searchParams.get('sub_group') || 'all');
     setGcTypeFilter(searchParams.get('type') || 'all');
     setGcScreenFilter(searchParams.get('screen') || 'all');
     setGcProcFilter(searchParams.get('proc') || 'all');
-    const groupParam = searchParams.get('group');
-    if (groupParam) setNutsGroupFilter(groupParam);
   }, [searchParams]);
 
   useEffect(() => {
     setLoading(true);
     const params = new URLSearchParams();
     if (category !== 'all') params.set('category', category);
+    if (category === 'nuts_snacks_cacao' && subGroupFilter !== 'all') {
+      params.set('sub_group', subGroupFilter);
+    }
     if (search.trim()) params.set('search', search.trim());
-    if (mascotFilter && category !== NUTS_SNACKS_CATEGORY_KEY) params.set('mascot', mascotFilter);
+    if (mascotFilter && category !== 'nuts_snacks_cacao') params.set('mascot', mascotFilter);
     if (category === 'green_bean') {
       if (gcTypeFilter !== 'all') params.set('coffee_type', gcTypeFilter);
       if (gcScreenFilter !== 'all') params.set('screen', gcScreenFilter);
       if (gcProcFilter !== 'all') params.set('processing', gcProcFilter);
     }
-    if (category === NUTS_SNACKS_CATEGORY_KEY && nutsGroupFilter !== 'all') {
-      params.set('sub_category', nutsGroupFilter);
-    }
 
     fetchProductsWithFallback(params)
       .then((list) => setProducts(list))
       .finally(() => setLoading(false));
-  }, [category, search, mascotFilter, gcTypeFilter, gcScreenFilter, gcProcFilter, nutsGroupFilter]);
+  }, [category, subGroupFilter, search, mascotFilter, gcTypeFilter, gcScreenFilter, gcProcFilter]);
 
   return (
     <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-3 sm:py-5 space-y-2.5 sm:space-y-3.5">
@@ -183,10 +191,10 @@ export const ShopPage: React.FC<ShopPageProps> = ({ defaultCategory = 'all' }) =
                 ? t('Cà phê phin giấy', 'Drip Bag Coffee')
                 : category === 'instant'
                 ? t('Cà Phê Hòa Tan Silver & Gold', 'Instant Coffee — Silver & Gold')
+                : category === 'nuts_snacks_cacao'
+                ? t('Hạt, Đồ ăn nhẹ & Cacao', 'Nuts, Snacks & Cacao')
                 : category === 'pepper'
                 ? t('Tiêu Đen & Tiêu Sọ Tây Nguyên', 'Highland Black & White Pepper')
-                : category === NUTS_SNACKS_CATEGORY_KEY
-                ? t('Hạt, Đồ ăn nhẹ & Cacao', 'Nuts, Snacks & Cacao')
                 : category === 'green_bean'
                 ? t('Cà Phê Nhân Xanh (Giá Theo Kg)', 'Green Coffee Beans (Per Kg Catalog)')
                 : category === 'gift_voucher'
@@ -258,6 +266,22 @@ export const ShopPage: React.FC<ShopPageProps> = ({ defaultCategory = 'all' }) =
               <span>{t('Đặt nhanh 1 trang', 'Quick Order')}</span>
             </Link>
 
+            <Link
+              to={localePath('/combo-tiet-kiem')}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 border border-[#00552B]/30 dark:border-[#C6A667]/40 bg-[#00552B]/8 dark:bg-[#C6A667]/12 text-[#003D25] dark:text-[#F3D79B] text-[11px] sm:text-xs font-semibold rounded hover:bg-[#00552B] hover:text-white transition-colors whitespace-nowrap"
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>{t('Tự Chọn Combo (-15%)', 'Mix & Match (-15%)')}</span>
+            </Link>
+
+            <Link
+              to={localePath('/dinh-duong-7-ngay')}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 border border-[#202020]/15 dark:border-white/15 bg-white dark:bg-[#16221C] text-[#202020] dark:text-[#F1EFEA] text-[11px] sm:text-xs font-semibold rounded hover:border-[#00552B] dark:hover:border-[#C6A667] transition-colors whitespace-nowrap"
+            >
+              <Utensils className="w-3.5 h-3.5 text-[#00552B] dark:text-[#C6A667]" />
+              <span>{t('Thực đơn 7 ngày', '7-Day Nutrition')}</span>
+            </Link>
+
             <button
               type="button"
               onClick={() => setScannerOpen(true)}
@@ -325,11 +349,11 @@ export const ShopPage: React.FC<ShopPageProps> = ({ defaultCategory = 'all' }) =
             )}
           </p>
         )}
-        {category === NUTS_SNACKS_CATEGORY_KEY && (
+        {category === 'nuts_snacks_cacao' && (
           <p className="text-xs sm:text-sm text-[#202020]/75 dark:text-[#F1EFEA]/75 leading-snug max-w-3xl">
             {t(
-              '22 sản phẩm gồm Hạt, Trái cây sấy, Granola & Bánh hạt và Cacao pha chế. Chọn quy cách túi hoặc hộp trực tiếp trên thẻ hoặc trang chi tiết sản phẩm.',
-              '22 curated products across Nuts, Dried Fruit, Granola & Nut Snacks, and Cacao Powder. Select pack size directly on the card or product detail page.'
+              'Bộ sưu tập 22 sản phẩm (44 quy cách mở bán sẵn hàng): Hạt dinh dưỡng rang mộc Tây Nguyên, Trái cây sấy dẻo tự nhiên, Granola & Bánh hạt ăn kèm cà phê, và Bột Cacao nguyên chất pha chế.',
+              '22 ready-to-ship SKUs (44 active pack sizes): highland dry-roasted nuts, natural dried fruit, granola & nut bites curated for coffee pairing, and pure barista cacao powder.'
             )}
           </p>
         )}
@@ -345,8 +369,8 @@ export const ShopPage: React.FC<ShopPageProps> = ({ defaultCategory = 'all' }) =
             { id: 'drip_bag', vi: 'Cà phê phin giấy', en: 'Drip Bag Coffee', to: '/coffee/ca-phe-phin-giay' },
             { id: 'green_bean', vi: 'Cà phê Nhân Xanh', en: 'Green Coffee', to: '/coffee/green-coffee' },
             { id: 'instant', vi: 'Cà phê Hòa Tan', en: 'Instant Coffee', to: '/coffee/instant' },
+            { id: 'nuts_snacks_cacao', vi: 'Hạt, Đồ ăn nhẹ & Cacao', en: 'Nuts, Snacks & Cacao', to: '/coffee/hat-do-an-nhe-cacao' },
             { id: 'pepper', vi: 'Tiêu Tây Nguyên', en: 'Highland Pepper', to: '/coffee/pepper' },
-            { id: NUTS_SNACKS_CATEGORY_KEY, vi: 'Hạt, Đồ ăn nhẹ & Cacao', en: 'Nuts, Snacks & Cacao', to: '/coffee/hat-do-an-nhe-cacao' },
             { id: 'gift_voucher', vi: 'Quà tặng & Voucher', en: 'Gifts & Vouchers', to: '/coffee/gift-vouchers' },
           ].map((tab) => (
             <button
@@ -354,7 +378,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({ defaultCategory = 'all' }) =
               type="button"
               onClick={() => {
                 setCategory(tab.id);
-                if (tab.id !== NUTS_SNACKS_CATEGORY_KEY) setNutsGroupFilter('all');
+                setSubGroupFilter('all');
                 navigate(localePath(tab.to));
               }}
               className={`px-2.5 py-1.5 text-[11px] font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
@@ -369,7 +393,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({ defaultCategory = 'all' }) =
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          {category !== 'green_bean' && category !== NUTS_SNACKS_CATEGORY_KEY && (
+          {category !== 'green_bean' && category !== 'nuts_snacks_cacao' && (
             <select
               value={mascotFilter}
               onChange={(e) => setMascotFilter(e.target.value)}
@@ -401,42 +425,23 @@ export const ShopPage: React.FC<ShopPageProps> = ({ defaultCategory = 'all' }) =
         </div>
       </div>
 
-      {/* 4 Sub-group Filters for Hạt, Đồ ăn nhẹ & Cacao (Desktop & Mobile) */}
-      {category === NUTS_SNACKS_CATEGORY_KEY && (
-        <div
-          className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 sm:flex-wrap"
-          role="tablist"
-          aria-label={t('Nhóm sản phẩm Hạt, Đồ ăn nhẹ & Cacao', 'Nuts, Snacks & Cacao Groups')}
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={nutsGroupFilter === 'all'}
-            onClick={() => setNutsGroupFilter('all')}
-            className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-              nutsGroupFilter === 'all'
-                ? 'bg-[#00552B] text-white border-[#00552B]'
-                : 'bg-white dark:bg-[#16221C] border-[#202020]/15 dark:border-white/15 text-[#202020]/80 dark:text-[#F1EFEA]/80 hover:border-[#00552B]'
-            }`}
-          >
-            {t('Tất cả (22)', 'All (22)')}
-          </button>
-          {NUTS_SNACKS_GROUPS.map((grp) => {
-            const active = nutsGroupFilter === grp.subCategoryVi;
+      {/* 4 Sub-group Filters for Hạt, Đồ ăn nhẹ & Cacao (Desktop + Mobile horizontal scroll) */}
+      {category === 'nuts_snacks_cacao' && (
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar -mx-4 px-4 sm:mx-0 sm:px-0 py-0.5">
+          {NUTS_SUB_GROUP_OPTIONS.map((grp) => {
+            const active = subGroupFilter === grp.id;
             return (
               <button
-                key={grp.key}
+                key={grp.id}
                 type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setNutsGroupFilter(grp.subCategoryVi)}
+                onClick={() => setSubGroupFilter(grp.id)}
                 className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   active
-                    ? 'bg-[#00552B] text-white border-[#00552B]'
-                    : 'bg-white dark:bg-[#16221C] border-[#202020]/15 dark:border-white/15 text-[#202020]/80 dark:text-[#F1EFEA]/80 hover:border-[#00552B]'
+                    ? 'bg-[#00552B] text-white border-[#00552B] shadow-xs'
+                    : 'bg-white dark:bg-[#16221C] text-[#202020]/80 dark:text-[#F1EFEA]/80 border-[#202020]/15 dark:border-white/15 hover:border-[#00552B] dark:hover:border-[#C6A667]'
                 }`}
               >
-                {lang === 'en' ? grp.labelEn : grp.labelVi}
+                {t(grp.vi, grp.en)}
               </button>
             );
           })}
@@ -742,7 +747,6 @@ export const ShopPage: React.FC<ShopPageProps> = ({ defaultCategory = 'all' }) =
                   setGcTypeFilter('all');
                   setGcScreenFilter('all');
                   setGcProcFilter('all');
-                  setNutsGroupFilter('all');
                 }}
                 className="px-4 py-2 bg-[#00552B] text-white text-xs font-medium rounded cursor-pointer"
               >
@@ -759,11 +763,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({ defaultCategory = 'all' }) =
               const tasteMatched = isProductTasteMatch(p, tasteDna);
               const hasVariants = Array.isArray(p.variants) && p.variants.length > 0;
               const isDripBag = p.category === 'drip_bag' && hasVariants;
-              const isNutsSnacks = p.category === NUTS_SNACKS_CATEGORY_KEY && hasVariants;
-              const defaultVarIdx = hasVariants ? getDefaultVariantIndex(p.variants, p.status) : 0;
-              const selectedVarIdx = hasVariants
-                ? Math.min(variantByProduct[p.id] ?? defaultVarIdx, p.variants.length - 1)
-                : 0;
+              const selectedVarIdx = hasVariants ? Math.min(variantByProduct[p.id] ?? 0, p.variants.length - 1) : 0;
               const selectedDripIdx = isDripBag ? selectedVarIdx : 0;
               const activeVar = hasVariants ? p.variants[selectedVarIdx] : null;
               const activeDripVar = isDripBag ? activeVar : null;
@@ -774,9 +774,15 @@ export const ShopPage: React.FC<ShopPageProps> = ({ defaultCategory = 'all' }) =
                 p.category !== 'green_bean' &&
                 p.category !== 'pepper' &&
                 p.category !== 'instant' &&
-                p.category !== NUTS_SNACKS_CATEGORY_KEY &&
+                p.category !== 'nuts_snacks_cacao' &&
                 !isGiftOrVoucherOrMerchProduct(p);
               const miniSensory = showSensoryMini ? deriveMiniSensory(p) : null;
+              const shellTransparencyNote =
+                p.category === 'nuts_snacks_cacao'
+                  ? (lang === 'en'
+                      ? activeVar?.shellNoteEn || p.roast_profile_en
+                      : activeVar?.shellNoteVi || p.roast_profile_vi)
+                  : '';
               return (
                 <ScrollReveal key={p.id} variant="card" staggerIndex={idx} columns={isAllGrid ? 5 : 3} className="h-full">
                 <div
@@ -866,6 +872,17 @@ export const ShopPage: React.FC<ShopPageProps> = ({ defaultCategory = 'all' }) =
                       {!isDripBag && p.barcode && (
                         <p className="text-[10px] font-mono text-[#202020]/45 dark:text-[#F1EFEA]/45 truncate">
                           EAN-13: {p.barcode}
+                        </p>
+                      )}
+                      {shellTransparencyNote && (
+                        <p className="text-[11px] font-medium text-[#00552B] dark:text-[#C6A667] truncate">
+                          {shellTransparencyNote}
+                          {typeof activeVar?.stock === 'number' && (
+                            <span className="text-[#202020]/55 dark:text-[#F1EFEA]/55 font-mono font-normal">
+                              {' · '}
+                              {t(`Sẵn ${activeVar.stock}`, `${activeVar.stock} in stock`)}
+                            </span>
+                          )}
                         </p>
                       )}
                       {miniSensory && (
@@ -1208,127 +1225,6 @@ export const ShopPage: React.FC<ShopPageProps> = ({ defaultCategory = 'all' }) =
                         </div>
                       );
                     })()
-                  ) : isNutsSnacks && activeVar ? (
-                    (() => {
-                      const priceSummary = getProductSellablePriceSummary(p);
-                      const activeAvail = getVariantAvailabilityMeta(activeVar, p.status);
-                      const shellNote = lang === 'en' ? activeVar.grossWeightNoteEn : activeVar.grossWeightNoteVi;
-                      return (
-                        <div className={`${isAllGrid ? 'px-3 pb-3 pt-2 space-y-1.5' : 'px-3.5 sm:px-4 pb-3.5 pt-2.5 space-y-2'} border-t border-[#202020]/8 dark:border-white/10`}>
-                          <div className="flex items-baseline justify-between gap-2">
-                            <div className="min-w-0">
-                              {priceSummary.hasAnyBuyable ? (
-                                <>
-                                  {priceSummary.hasDifferentPrices && priceSummary.sellableCount > 1 && (
-                                    <span className="text-[10px] sm:text-[11px] font-medium text-[#202020]/60 dark:text-[#F1EFEA]/60 block tabular-nums">
-                                      {t(
-                                        `Từ ${formatPrice(priceSummary.minVnd, priceSummary.minUsd)}`,
-                                        `From ${formatPrice(priceSummary.minVnd, priceSummary.minUsd)}`
-                                      )}
-                                    </span>
-                                  )}
-                                  <span className={`${isAllGrid ? 'text-sm' : 'text-base'} font-bold text-[#00552B] dark:text-[#C6A667] tabular-nums block`}>
-                                    {formatPrice(activeVar.priceVnd, activeVar.priceUsd)}
-                                  </span>
-                                </>
-                              ) : (
-                                <>
-                                  <span className="text-[10px] sm:text-[11px] font-semibold text-amber-700 dark:text-amber-400 block">
-                                    {priceSummary.allPendingStock
-                                      ? t('Chờ nhập hàng · Chưa mở bán', 'Pending Stock · Coming Soon')
-                                      : t('Tạm hết hàng', 'Temporarily Out of Stock')}
-                                  </span>
-                                  <span className={`${isAllGrid ? 'text-sm' : 'text-base'} font-bold text-[#202020]/65 dark:text-[#F1EFEA]/65 tabular-nums block`}>
-                                    {formatPrice(activeVar.priceVnd, activeVar.priceUsd)}
-                                  </span>
-                                </>
-                              )}
-                            </div>
-                            <span className="text-[10px] font-mono text-[#202020]/55 dark:text-[#F1EFEA]/55 shrink-0 truncate max-w-[125px]">
-                              {activeVar.sku || p.sku}
-                            </span>
-                          </div>
-
-                          {(p.screen_size || shellNote) && (
-                            <p className="text-[11px] text-[#202020]/65 dark:text-[#F1EFEA]/65 leading-tight">
-                              {[p.screen_size, shellNote].filter(Boolean).join(' · ')}
-                            </p>
-                          )}
-
-                          <div className="grid grid-cols-1 gap-1.5" role="radiogroup" aria-label={t('Chọn quy cách', 'Select pack size')}>
-                            {p.variants.map((v, vIdx) => {
-                              const isSelected = vIdx === selectedVarIdx;
-                              const vAvail = getVariantAvailabilityMeta(v, p.status);
-                              const labelText = lang === 'en' && v.labelEn ? v.labelEn : v.label;
-                              return (
-                                <button
-                                  key={v.id || v.sku || v.label}
-                                  type="button"
-                                  role="radio"
-                                  aria-checked={isSelected}
-                                  onClick={() => setVariantByProduct((prev) => ({ ...prev, [p.id]: vIdx }))}
-                                  className={`w-full min-h-[36px] px-2.5 py-1.5 rounded-lg border text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
-                                    isSelected
-                                      ? 'border-[#00552B] dark:border-[#C6A667] bg-[#00552B]/8 dark:bg-[#00552B]/30 text-[#003D25] dark:text-[#C6A667] font-semibold'
-                                      : 'border-[#202020]/15 dark:border-white/15 text-[#202020]/80 dark:text-[#F1EFEA]/80 hover:border-[#00552B]/45'
-                                  } ${!vAvail.buyable ? 'opacity-70' : ''}`}
-                                >
-                                  <span className={`${isAllGrid ? 'text-[10px]' : 'text-[11px] sm:text-xs'} leading-tight truncate`}>
-                                    {labelText}
-                                    {!vAvail.buyable && (
-                                      <span className="ml-1 text-[10px] font-normal text-amber-700 dark:text-amber-400">
-                                        ({lang === 'en' ? vAvail.labelEn : vAvail.labelVi})
-                                      </span>
-                                    )}
-                                  </span>
-                                  <span className="text-[11px] font-mono tabular-nums shrink-0 opacity-90">
-                                    {formatPrice(v.priceVnd, v.priceUsd)}
-                                  </span>
-                                </button>
-                              );
-                            })}
-                          </div>
-
-                          <button
-                            type="button"
-                            disabled={!activeAvail.buyable}
-                            onClick={() => {
-                              if (!activeAvail.buyable) return;
-                              addToCart({
-                                productId: p.id,
-                                variantId: activeVar.id,
-                                slug: p.slug,
-                                sku: activeVar.sku || p.sku,
-                                nameVi: p.name_vi,
-                                nameEn: p.name_en,
-                                variantLabel: activeVar.label,
-                                unitPriceVnd: activeVar.priceVnd,
-                                unitPriceUsd: activeVar.priceUsd,
-                                quantity: 1,
-                                imageKey: activeVar.imageKey || p.image_key,
-                              });
-                              showToast(
-                                t(
-                                  `Đã thêm ${p.name_vi} (${activeVar.label}) vào giỏ`,
-                                  `Added ${p.name_en} (${activeVar.labelEn || activeVar.label}) to cart`
-                                )
-                              );
-                            }}
-                            className={`w-full min-h-[40px] font-semibold rounded-lg transition-colors ${
-                              activeAvail.buyable
-                                ? 'bg-[#00552B] text-white hover:bg-[#003D25] cursor-pointer'
-                                : 'bg-[#202020]/10 dark:bg-white/10 text-[#202020]/50 dark:text-[#F1EFEA]/50 cursor-not-allowed'
-                            } ${isAllGrid ? 'px-2.5 py-2 text-[11px]' : 'px-3.5 py-2.5 text-xs'}`}
-                          >
-                            {activeAvail.buyable
-                              ? `${t('Thêm vào giỏ', 'Add to Cart')} · ${formatPrice(activeVar.priceVnd, activeVar.priceUsd)}`
-                              : lang === 'en'
-                                ? activeAvail.labelEn
-                                : activeAvail.labelVi}
-                          </button>
-                        </div>
-                      );
-                    })()
                   ) : (
                     <div className={`${isAllGrid ? 'px-3 pb-3 pt-2 space-y-1.5' : 'px-3.5 sm:px-4 pb-3.5 pt-2.5 space-y-2'} border-t border-[#202020]/8 dark:border-white/10`}>
                       {p.variants && p.variants.length > 1 && (
@@ -1374,7 +1270,6 @@ export const ShopPage: React.FC<ShopPageProps> = ({ defaultCategory = 'all' }) =
                             const chosenVar = activeVar || p.variants[0];
                             addToCart({
                               productId: p.id,
-                              variantId: chosenVar?.id,
                               slug: p.slug,
                               sku: chosenVar?.sku || p.sku,
                               nameVi: p.name_vi,
@@ -1382,6 +1277,9 @@ export const ShopPage: React.FC<ShopPageProps> = ({ defaultCategory = 'all' }) =
                               variantLabel: chosenVar ? chosenVar.label : 'Standard',
                               unitPriceVnd: chosenVar ? chosenVar.priceVnd : p.price_vnd,
                               unitPriceUsd: chosenVar ? chosenVar.priceUsd : p.price_usd,
+                              baseUnitPriceVnd: chosenVar ? chosenVar.priceVnd : p.price_vnd,
+                              baseUnitPriceUsd: chosenVar ? chosenVar.priceUsd : p.price_usd,
+                              category: p.category,
                               quantity: 1,
                               imageKey: chosenVar?.imageKey || p.image_key,
                             });
@@ -1412,31 +1310,126 @@ export const ShopPage: React.FC<ShopPageProps> = ({ defaultCategory = 'all' }) =
       )}
       <RecentlyViewedStrip />
 
-      {/* Quick View Modal */}
+      {/* Shared Wishlist Banner (if opened via ?wishlist=slug1,slug2) */}
+      {sharedWishlistSlugs.length > 0 && (
+        <div className="fixed bottom-16 sm:bottom-5 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-1.5rem)] max-w-2xl bg-[#003D25] text-white rounded-2xl border border-[#C6A667]/45 shadow-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="min-w-0 flex items-center gap-2">
+            <Share2 className="w-4 h-4 text-[#C6A667] shrink-0" />
+            <div className="min-w-0">
+              <p className="text-xs font-bold truncate">
+                {t(
+                  `Danh sách Yêu Thích được chia sẻ (${displayedProducts.length} món)`,
+                  `Shared Wishlist (${displayedProducts.length} items)`
+                )}
+              </p>
+              <p className="text-[11px] text-white/75 truncate">
+                {t('Thêm nhanh toàn bộ hoặc lưu về danh sách cá nhân của bạn', 'Add all items to cart or save to your own wishlist')}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {displayedProducts.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  displayedProducts.forEach((p) => {
+                    const v = p.variants?.[0];
+                    addToCart({
+                      productId: p.id,
+                      slug: p.slug,
+                      sku: v?.sku || p.sku,
+                      nameVi: p.name_vi,
+                      nameEn: p.name_en,
+                      variantLabel: v?.label || 'Standard',
+                      unitPriceVnd: v?.priceVnd || p.price_vnd,
+                      unitPriceUsd: v?.priceUsd || p.price_usd,
+                      baseUnitPriceVnd: v?.priceVnd || p.price_vnd,
+                      baseUnitPriceUsd: v?.priceUsd || p.price_usd,
+                      category: p.category,
+                      quantity: 1,
+                      imageKey: v?.imageKey || p.image_key,
+                    });
+                  });
+                  showToast(t(`Đã thêm ${displayedProducts.length} sản phẩm vào giỏ`, `Added ${displayedProducts.length} items to cart`));
+                }}
+                className="px-3 py-1.5 rounded-lg bg-[#C6A667] text-[#111111] text-xs font-bold cursor-pointer hover:bg-[#d5b97d]"
+              >
+                {t('Thêm hết vào giỏ', 'Add All')}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => navigate(localePath('/shop'))}
+              className="px-2.5 py-1.5 rounded-lg border border-white/25 text-xs font-semibold text-white/90 hover:bg-white/10 cursor-pointer"
+            >
+              {t('Xem tất cả', 'Show All')}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Quick View Modal with 4 Shooting Angles + Live Volume Savings */}
       {quickViewProduct && (() => {
         const chosenVar = quickViewProduct.variants?.[qvVariantIdx];
         const isKg = quickViewProduct.category === 'roasted_beans' && (quickViewProduct.pricing_tiers?.length || 0) > 0;
         const activeTier = isKg ? resolveVolumeTier(quickViewProduct.pricing_tiers!, qvQty) : null;
-        const unitVnd = activeTier ? activeTier.priceVnd : chosenVar?.priceVnd || quickViewProduct.price_vnd;
-        const unitUsd = activeTier ? activeTier.priceUsd : chosenVar?.priceUsd || quickViewProduct.price_usd;
+        const baseVnd = activeTier ? activeTier.priceVnd : chosenVar?.priceVnd || quickViewProduct.price_vnd;
+        const baseUsd = activeTier ? activeTier.priceUsd : chosenVar?.priceUsd || quickViewProduct.price_usd;
+        const retailDisc = !isKg
+          ? applyRetailPackDiscount(baseVnd, baseUsd, qvQty, quickViewProduct.category)
+          : null;
+        const unitVnd = retailDisc ? retailDisc.unitPriceVnd : baseVnd;
+        const unitUsd = retailDisc ? retailDisc.unitPriceUsd : baseUsd;
         const activeSku = chosenVar?.sku || quickViewProduct.sku;
         const activeImg = chosenVar?.imageKey || quickViewProduct.image_key;
+        const qvGallery = getProductGallery({ ...quickViewProduct, image_key: activeImg });
+        const safeQvIdx = qvImageIdx < qvGallery.length ? qvImageIdx : 0;
+        const activeSlide = qvGallery[safeQvIdx];
 
         return (
-        <div className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4" onClick={() => setQuickViewProduct(null)}>
+        <div className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-3 sm:p-4" onClick={() => setQuickViewProduct(null)}>
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white dark:bg-[#16221C] rounded-2xl border border-[#202020]/15 dark:border-white/15 max-w-2xl w-full overflow-hidden shadow-2xl grid grid-cols-1 sm:grid-cols-12"
+            className="bg-white dark:bg-[#16221C] rounded-2xl border border-[#202020]/15 dark:border-white/15 max-w-3xl w-full max-h-[92vh] overflow-y-auto shadow-2xl grid grid-cols-1 sm:grid-cols-12"
           >
-            <div className="sm:col-span-5 aspect-[4/5] sm:aspect-auto bg-[#F8F5EF] dark:bg-[#0E1512]">
-              <MediaImage
-                imageKey={activeImg}
-                alt={lang === 'vi' ? quickViewProduct.name_vi : quickViewProduct.name_en}
-                brandMark="bottom-left"
-                className="w-full h-full object-cover"
-              />
+            <div className="sm:col-span-5 bg-[#F8F5EF] dark:bg-[#0E1512] p-3 flex flex-col gap-2">
+              <div className="relative aspect-[4/5] rounded-xl overflow-hidden bg-white dark:bg-[#131F19] border border-[#202020]/10 dark:border-white/10">
+                <MediaImage
+                  imageKey={activeSlide.imageKey}
+                  alt={lang === 'vi' ? `${quickViewProduct.name_vi} — ${activeSlide.captionVi}` : `${quickViewProduct.name_en} — ${activeSlide.captionEn}`}
+                  brandMark="bottom-left"
+                  className={`w-full h-full object-cover transition-transform duration-300 ${activeSlide.imageClass || ''}`}
+                />
+                {(activeSlide.angleBadgeVi || activeSlide.angleBadgeEn) && (
+                  <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded bg-black/65 text-white text-[10px] font-semibold backdrop-blur-xs">
+                    {lang === 'vi' ? activeSlide.angleBadgeVi : activeSlide.angleBadgeEn}
+                  </span>
+                )}
+              </div>
+              {qvGallery.length > 1 && (
+                <div className="grid grid-cols-4 gap-1.5">
+                  {qvGallery.slice(0, 4).map((slide, idx) => (
+                    <button
+                      key={`${slide.imageKey}-${idx}`}
+                      type="button"
+                      onClick={() => setQvImageIdx(idx)}
+                      className={`relative aspect-square rounded-lg overflow-hidden border transition-all cursor-pointer ${
+                        idx === safeQvIdx
+                          ? 'border-[#00552B] dark:border-[#C6A667] ring-2 ring-[#00552B]/25 dark:ring-[#C6A667]/30'
+                          : 'border-[#202020]/12 dark:border-white/15 opacity-75 hover:opacity-100'
+                      }`}
+                    >
+                      <MediaImage
+                        imageKey={slide.imageKey}
+                        alt={lang === 'vi' ? slide.captionVi : slide.captionEn}
+                        className={`w-full h-full object-cover ${slide.imageClass || ''}`}
+                      />
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
-            <div className="sm:col-span-7 p-5 sm:p-6 flex flex-col justify-between space-y-4">
+            <div className="sm:col-span-7 p-4 sm:p-6 flex flex-col justify-between space-y-4">
               <div className="space-y-3">
                 <div className="flex items-start justify-between gap-2">
                   <div>
@@ -1483,18 +1476,46 @@ export const ShopPage: React.FC<ShopPageProps> = ({ defaultCategory = 'all' }) =
                     </div>
                   </div>
                 )}
+
+                {!isKg && retailDisc && (
+                  <div className="rounded-lg bg-[#F8F5EF] dark:bg-[#0E1512] border border-[#00552B]/15 dark:border-[#C6A667]/25 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <span className="font-medium text-[#202020]/80 dark:text-[#F1EFEA]/80">
+                      {t('Mua nhiều giảm sâu: 3+ (-5%) · 5+ (-10%) · 10+ (-15%)', 'Volume savings: 3+ (-5%) · 5+ (-10%) · 10+ (-15%)')}
+                    </span>
+                    {retailDisc.discountPct > 0 ? (
+                      <span className="font-mono font-bold text-[#00552B] dark:text-[#C6A667]">
+                        -{retailDisc.discountPct}% ({t('Tiết kiệm', 'Save')} {formatPrice(retailDisc.totalSavingsVnd)})
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setQvQty(3)}
+                        className="font-semibold text-[#00552B] dark:text-[#C6A667] hover:underline cursor-pointer"
+                      >
+                        {t('Chọn 3 gói (-5%) →', 'Try 3 packs (-5%) →')}
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div className="space-y-3 pt-3 border-t border-[#202020]/10 dark:border-white/10">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-lg font-bold text-[#00552B] dark:text-[#C6A667] tabular-nums">
-                    {formatPrice(unitVnd * qvQty, unitUsd * qvQty)}
-                  </span>
+                  <div className="flex items-baseline gap-2">
+                    <span className="text-lg font-bold text-[#00552B] dark:text-[#C6A667] tabular-nums">
+                      {formatPrice(unitVnd * qvQty, unitUsd * qvQty)}
+                    </span>
+                    {retailDisc && retailDisc.discountPct > 0 && (
+                      <span className="text-xs line-through text-[#202020]/45 dark:text-white/45 tabular-nums">
+                        {formatPrice(baseVnd * qvQty, baseUsd * qvQty)}
+                      </span>
+                    )}
+                  </div>
                   <div className="inline-flex items-center border border-[#202020]/15 dark:border-white/15 rounded-lg">
                     <button
                       type="button"
                       onClick={() => setQvQty((q) => Math.max(1, q - 1))}
-                      className="w-7 h-7 font-bold cursor-pointer"
+                      className="w-8 h-8 font-bold cursor-pointer"
                     >
                       −
                     </button>
@@ -1502,7 +1523,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({ defaultCategory = 'all' }) =
                     <button
                       type="button"
                       onClick={() => setQvQty((q) => q + 1)}
-                      className="w-7 h-7 font-bold cursor-pointer"
+                      className="w-8 h-8 font-bold cursor-pointer"
                     >
                       +
                     </button>
@@ -1511,12 +1532,9 @@ export const ShopPage: React.FC<ShopPageProps> = ({ defaultCategory = 'all' }) =
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    disabled={chosenVar ? !isVariantBuyable(chosenVar, quickViewProduct.status) : false}
                     onClick={() => {
-                      if (chosenVar && !isVariantBuyable(chosenVar, quickViewProduct.status)) return;
                       addToCart({
                         productId: quickViewProduct.id,
-                        variantId: chosenVar?.id,
                         slug: quickViewProduct.slug,
                         sku: activeSku,
                         nameVi: quickViewProduct.name_vi,
@@ -1526,6 +1544,9 @@ export const ShopPage: React.FC<ShopPageProps> = ({ defaultCategory = 'all' }) =
                           : chosenVar?.label || 'Standard',
                         unitPriceVnd: unitVnd,
                         unitPriceUsd: unitUsd,
+                        baseUnitPriceVnd: baseVnd,
+                        baseUnitPriceUsd: baseUsd,
+                        category: quickViewProduct.category,
                         quantity: qvQty,
                         imageKey: activeImg,
                         unit: isKg ? 'kg' : 'unit',
@@ -1534,20 +1555,10 @@ export const ShopPage: React.FC<ShopPageProps> = ({ defaultCategory = 'all' }) =
                       showToast(t('Đã thêm vào giỏ hàng', 'Added to cart'));
                       setQuickViewProduct(null);
                     }}
-                    className={`flex-1 py-2.5 text-xs font-bold rounded-lg inline-flex items-center justify-center gap-1.5 ${
-                      chosenVar && !isVariantBuyable(chosenVar, quickViewProduct.status)
-                        ? 'bg-[#202020]/10 dark:bg-white/10 text-[#202020]/50 dark:text-[#F1EFEA]/50 cursor-not-allowed'
-                        : 'bg-[#00552B] hover:bg-[#003D25] text-white cursor-pointer'
-                    }`}
+                    className="flex-1 py-2.5 bg-[#00552B] hover:bg-[#003D25] text-white text-xs font-bold rounded-lg cursor-pointer inline-flex items-center justify-center gap-1.5"
                   >
                     <Check className="w-3.5 h-3.5" />
-                    <span>
-                      {chosenVar && !isVariantBuyable(chosenVar, quickViewProduct.status)
-                        ? lang === 'en'
-                          ? getVariantAvailabilityMeta(chosenVar, quickViewProduct.status).labelEn
-                          : getVariantAvailabilityMeta(chosenVar, quickViewProduct.status).labelVi
-                        : t('Thêm vào giỏ hàng', 'Add to Cart')}
-                    </span>
+                    <span>{t('Thêm vào giỏ hàng', 'Add to Cart')}</span>
                   </button>
                   <Link
                     to={localePath(`/product/${quickViewProduct.slug}`)}

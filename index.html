@@ -30,6 +30,45 @@
           var meta = document.querySelector('meta[name="theme-color"]');
           if (meta) meta.setAttribute('content', isDark ? '#0E1512' : '#00552B');
         } catch (e) {}
+
+        function syncRoarAppSafeArea() {
+          try {
+            var mm = window.matchMedia ? window.matchMedia.bind(window) : null;
+            var isApp =
+              (mm &&
+                (mm('(display-mode: standalone)').matches ||
+                  mm('(display-mode: fullscreen)').matches ||
+                  mm('(display-mode: minimal-ui)').matches ||
+                  mm('(display-mode: window-controls-overlay)').matches)) ||
+              window.navigator.standalone === true ||
+              (document.referrer && document.referrer.indexOf('android-app://') === 0);
+
+            document.documentElement.classList.toggle('roar-app-mode', !!isApp);
+
+            var isTouch =
+              'ontouchstart' in window ||
+              (navigator.maxTouchPoints && navigator.maxTouchPoints > 0) ||
+              (mm && mm('(pointer: coarse)').matches);
+
+            var measuredTop = 0;
+            if (document.body || document.documentElement) {
+              var probe = document.createElement('div');
+              probe.style.cssText =
+                'position:fixed;top:0;left:0;width:0;height:env(safe-area-inset-top,0px);visibility:hidden;pointer-events:none;';
+              (document.body || document.documentElement).appendChild(probe);
+              measuredTop = probe.getBoundingClientRect().height || 0;
+              if (probe.parentNode) probe.parentNode.removeChild(probe);
+            }
+
+            var fallbackPx = isApp && isTouch && measuredTop < 8 ? '28px' : '0px';
+            document.documentElement.style.setProperty('--roar-safe-top-fallback', fallbackPx);
+          } catch (e) {}
+        }
+
+        syncRoarAppSafeArea();
+        window.addEventListener('DOMContentLoaded', syncRoarAppSafeArea, { passive: true });
+        window.addEventListener('resize', syncRoarAppSafeArea, { passive: true });
+        window.addEventListener('orientationchange', syncRoarAppSafeArea, { passive: true });
       })();
     </script>
     <link rel="canonical" href="https://roarcoffee.vn/" />

@@ -8,8 +8,8 @@ import { localizeVariantLabel } from '../lib/i18nHelpers';
 import { fetchProductsWithFallback } from '../lib/staticFallback';
 import { buildShareCartUrl } from '../lib/memberPreferences';
 import { DAILY_QUEST_REWARD_CODE, getDailyQuestState } from '../lib/dailyQuestEngine';
+import { calculateShippingFee } from '../lib/pricing';
 
-const TIER1_FREESHIP_VND = 350000;
 const TIER2_PHIN_VND = 650000;
 const TIER3_MUG_VND = 1200000;
 
@@ -22,6 +22,7 @@ export const CartDrawer: React.FC = () => {
     addToCart,
     updateCartQty,
     removeFromCart,
+    cartCount,
     cartSubtotalVnd,
     formatPrice,
     currency,
@@ -30,6 +31,7 @@ export const CartDrawer: React.FC = () => {
     pendingVoucherCode,
     setPendingVoucherCode,
     user,
+    settings,
     apiFetch,
     showToast,
   } = useStore();
@@ -109,7 +111,9 @@ export const CartDrawer: React.FC = () => {
     };
   }, [cartOpen, pendingVoucherCode, cartSubtotalVnd, apiFetch, formatPrice, t]);
 
-  const freeShipRemaining = Math.max(0, TIER1_FREESHIP_VND - cartSubtotalVnd);
+  const shippingPreview = calculateShippingFee(cartSubtotalVnd, settings);
+  const tier1FreeshipVnd = shippingPreview.freeThresholdVnd && shippingPreview.freeThresholdVnd > 0 ? shippingPreview.freeThresholdVnd : 350000;
+  const freeShipRemaining = Math.max(0, tier1FreeshipVnd - cartSubtotalVnd);
   const phinTierRemaining = Math.max(0, TIER2_PHIN_VND - cartSubtotalVnd);
   const mugTierRemaining = Math.max(0, TIER3_MUG_VND - cartSubtotalVnd);
   const progressPct = Math.min(100, Math.round((cartSubtotalVnd / TIER3_MUG_VND) * 100));
@@ -117,16 +121,18 @@ export const CartDrawer: React.FC = () => {
   const upsellPicks = useMemo(() => {
     if (upsellCatalog.length === 0) return [];
     const cartIds = new Set(cart.map((c) => c.productId));
-    const candidates = upsellCatalog.filter((p) => !cartIds.has(p.id));
+    const candidates = upsellCatalog.filter((p) => !cartIds.has(p.id) && (p.inventory > 0 || p.category === 'gift_voucher'));
     const sorted = [...candidates].sort((a, b) => {
       const pa = a.variants?.[0]?.priceVnd || a.price_vnd;
       const pb = b.variants?.[0]?.priceVnd || b.price_vnd;
+      const aSnackBoost = a.category === 'nuts_snacks_cacao' ? -35000 : 0;
+      const bSnackBoost = b.category === 'nuts_snacks_cacao' ? -35000 : 0;
       if (freeShipRemaining > 0) {
-        return Math.abs(pa - freeShipRemaining) - Math.abs(pb - freeShipRemaining);
+        return (Math.abs(pa - freeShipRemaining) + aSnackBoost) - (Math.abs(pb - freeShipRemaining) + bSnackBoost);
       }
-      return pa - pb;
+      return (pa + aSnackBoost) - (pb + bSnackBoost);
     });
-    return sorted.slice(0, 4);
+    return sorted.slice(0, 6);
   }, [upsellCatalog, cart, freeShipRemaining]);
 
   const quickVoucherOptions = useMemo(() => {
@@ -153,6 +159,12 @@ export const CartDrawer: React.FC = () => {
         isGame: true,
       });
     }
+    if (cartSubtotalVnd >= 450000 && cartCount >= 5) {
+      pushUnique({ code: 'ROARCOMBO15', label: 'ROARCOMBO15 · Combo 5+ (-15%)', isGame: false });
+    }
+    if (cartSubtotalVnd >= 250000 && cartCount >= 3) {
+      pushUnique({ code: 'ROARCOMBO10', label: 'ROARCOMBO10 · Combo 3+ (-10%)', isGame: false });
+    }
     if (cartSubtotalVnd >= 400000) {
       pushUnique({ code: 'ROARCOMBO12', label: 'ROARCOMBO12 · -12%', isGame: false });
     }
@@ -160,7 +172,7 @@ export const CartDrawer: React.FC = () => {
       pushUnique({ code: 'ROARWELCOME10', label: 'ROARWELCOME10 · -10%', isGame: false });
     }
     return items.slice(0, 5);
-  }, [activeGameClaims, cartSubtotalVnd, lang, t]);
+  }, [activeGameClaims, cartSubtotalVnd, cartCount, lang, t]);
 
   const availablePoints = user?.points?.available || 0;
   const maxRedeemPts = user && availablePoints > 0 && cartSubtotalVnd > 0
@@ -248,7 +260,7 @@ export const CartDrawer: React.FC = () => {
           </div>
           <div className="grid grid-cols-3 text-[10px] font-mono text-[#202020]/55 dark:text-[#F1EFEA]/55 tabular-nums">
             <span className={freeShipRemaining === 0 ? 'text-[#00552B] dark:text-[#C6A667] font-bold' : ''}>
-              {freeShipRemaining === 0 ? '✓ ' : ''}350k Freeship
+              {freeShipRemaining === 0 ? '✓ ' : ''}{Math.round(tier1FreeshipVnd / 1000)}k Freeship
             </span>
             <span className={`text-center ${phinTierRemaining === 0 ? 'text-[#00552B] dark:text-[#C6A667] font-bold' : ''}`}>
               {phinTierRemaining === 0 ? '✓ ' : ''}650k Phin ROAR
@@ -307,7 +319,7 @@ export const CartDrawer: React.FC = () => {
                     </Link>
                     <button
                       type="button"
-                      onClick={() => removeFromCart(item.productId, item.variantLabel, item.sku)}
+                      onClick={() => removeFromCart(item.productId, item.variantLabel)}
                       aria-label={t('Xóa sản phẩm', 'Remove item')}
                       className="text-[#202020]/40 dark:text-[#F1EFEA]/40 hover:text-red-500 cursor-pointer"
                     >
@@ -322,15 +334,22 @@ export const CartDrawer: React.FC = () => {
                       {formatPrice(item.unitPriceVnd, item.unitPriceUsd)}/kg × {item.quantity} kg
                     </p>
                   ) : (
-                    <p className="text-[11px] font-mono text-[#202020]/55 dark:text-[#F1EFEA]/55 mt-0.5 tabular-nums">
-                      {t('Đơn giá:', 'Unit:')} {formatPrice(item.unitPriceVnd, item.unitPriceUsd)}
-                    </p>
+                    <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                      <p className="text-[11px] font-mono text-[#202020]/55 dark:text-[#F1EFEA]/55 tabular-nums">
+                        {t('Đơn giá:', 'Unit:')} {formatPrice(item.unitPriceVnd, item.unitPriceUsd)}
+                      </p>
+                      {(item.volumeDiscountPct || 0) > 0 && (
+                        <span className="text-[10px] font-mono font-bold text-[#00552B] dark:text-[#C6A667]">
+                          · -{item.volumeDiscountPct}% {t('mua nhiều', 'volume')}
+                        </span>
+                      )}
+                    </div>
                   )}
                   <div className="flex items-center justify-between mt-3">
                     <div className="inline-flex items-center border border-[#202020]/15 dark:border-white/15 rounded">
                       <button
                         type="button"
-                        onClick={() => updateCartQty(item.productId, item.variantLabel, item.quantity - 1, item.sku)}
+                        onClick={() => updateCartQty(item.productId, item.variantLabel, item.quantity - 1)}
                         className="w-7 h-7 flex items-center justify-center hover:bg-[#F8F5EF] dark:hover:bg-white/10 cursor-pointer"
                       >
                         <Minus className="w-3 h-3" />
@@ -343,7 +362,7 @@ export const CartDrawer: React.FC = () => {
                           value={item.quantity}
                           onChange={(e) => {
                             const val = Math.floor(Number(e.target.value) || 0);
-                            if (val >= 1) updateCartQty(item.productId, item.variantLabel, val, item.sku);
+                            if (val >= 1) updateCartQty(item.productId, item.variantLabel, val);
                           }}
                           className="w-12 text-center text-xs font-medium bg-transparent focus:outline-none tabular-nums"
                         />
@@ -352,7 +371,7 @@ export const CartDrawer: React.FC = () => {
                       )}
                       <button
                         type="button"
-                        onClick={() => updateCartQty(item.productId, item.variantLabel, item.quantity + 1, item.sku)}
+                        onClick={() => updateCartQty(item.productId, item.variantLabel, item.quantity + 1)}
                         className="w-7 h-7 flex items-center justify-center hover:bg-[#F8F5EF] dark:hover:bg-white/10 cursor-pointer"
                       >
                         <Plus className="w-3 h-3" />
@@ -365,6 +384,26 @@ export const CartDrawer: React.FC = () => {
                 </div>
               </div>
             ))
+          )}
+
+          {/* Mix & Match Combo Nudge */}
+          {cart.length > 0 && cartCount < 5 && (
+            <Link
+              to={localePath('/combo-tiet-kiem')}
+              onClick={() => setCartOpen(false)}
+              className="block rounded-xl bg-[#00552B]/8 dark:bg-[#C6A667]/12 border border-[#00552B]/20 dark:border-[#C6A667]/30 px-3.5 py-2.5 hover:border-[#00552B] dark:hover:border-[#C6A667] transition-colors"
+            >
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-bold text-[#003D25] dark:text-[#F3D79B]">
+                  {cartCount < 3
+                    ? t(`Thêm ${3 - cartCount} món mở khóa Combo -10% (ROARCOMBO10)`, `Add ${3 - cartCount} more for Combo -10% (ROARCOMBO10)`)
+                    : t(`Thêm ${5 - cartCount} món mở khóa Combo -15% (ROARCOMBO15)`, `Add ${5 - cartCount} more for Combo -15% (ROARCOMBO15)`)}
+                </span>
+                <span className="text-[11px] font-semibold text-[#00552B] dark:text-[#C6A667] shrink-0">
+                  {t('Phối Combo →', 'Build →')}
+                </span>
+              </div>
+            </Link>
           )}
 
           {/* Smart Bù Đơn Freeship / Mua Kèm Upsell Strip */}
@@ -489,7 +528,6 @@ export const CartDrawer: React.FC = () => {
                           onClick={() => {
                             addToCart({
                               productId: p.id,
-                              variantId: firstVar?.id,
                               slug: p.slug,
                               sku: firstVar?.sku || p.sku,
                               nameVi: p.name_vi,
@@ -497,6 +535,9 @@ export const CartDrawer: React.FC = () => {
                               variantLabel: firstVar?.label || 'Standard',
                               unitPriceVnd: priceVnd,
                               unitPriceUsd: priceUsd,
+                              baseUnitPriceVnd: priceVnd,
+                              baseUnitPriceUsd: priceUsd,
+                              category: p.category,
                               quantity: 1,
                               imageKey: firstVar?.imageKey || p.image_key,
                             });

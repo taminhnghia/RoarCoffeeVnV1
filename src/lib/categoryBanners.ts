@@ -171,18 +171,18 @@ export const DEFAULT_CATEGORY_BANNERS: CmsCategoryBanner[] = [
   {
     id: 'cat-nuts_snacks_cacao',
     categoryKey: 'nuts_snacks_cacao',
-    eyebrowVi: 'HẠT DINH DƯỠNG · TRÁI CÂY SẤY · GRANOLA & CACAO',
-    eyebrowEn: 'NUTS · DRIED FRUIT · GRANOLA & CACAO POWDER',
-    titleVi: 'Hạt, Đồ ăn nhẹ & Cacao — 22 Sản Phẩm Dùng Kèm Cà Phê',
-    titleEn: 'Nuts, Snacks & Cacao — 22 Curated Pairings for Coffee',
+    eyebrowVi: '22 SẢN PHẨM · 44 BIẾN THỂ · MỞ BÁN NGAY',
+    eyebrowEn: '22 PRODUCTS · 44 VARIANTS · IN STOCK NOW',
+    titleVi: 'Hạt, Đồ ăn nhẹ & Cacao — Chuẩn Vị Thưởng Thức Cùng Cà Phê ROAR',
+    titleEn: 'Nuts, Snacks & Cacao — Crafted to Pair With ROAR Coffee',
     subtitleVi:
-      'Gồm 4 nhóm: Hạt (điều, mắc ca, hạnh nhân, óc chó, bí xanh, dẻ cười, Kơ nia), Trái cây sấy, Granola & Bánh hạt dinh dưỡng, và Bột cacao pha chế với 2 quy cách đóng gói tiện lợi.',
+      'Tuyển chọn 17 dòng hạt dinh dưỡng (Điều Bình Phước, Mắc ca Tây Nguyên, Hạnh nhân, Óc chó vàng/đỏ, Bí xanh, Dẻ cười, Kơ nia), Trái cây sấy dẻo, Granola, Bánh hạt & Bột Cacao nguyên chất 100%.',
     subtitleEn:
-      'Explore 4 groups: Nuts (cashews, macadamias, almonds, walnuts, pumpkin seeds, pistachios, Kơ Nia), Dried Fruit, Granola & Nut Snacks, and Cacao Powder across 2 pack sizes.',
-    imageUrl: 'roar_brand_mixed_nuts_pouch',
-    ctaLabelVi: 'Khám phá Cà phê Phin Giấy',
-    ctaLabelEn: 'Pair with Drip Bag Coffee',
-    ctaPath: '/coffee/ca-phe-phin-giay',
+      'Discover 17 curated nuts (Binh Phuoc cashews, Highland macadamias, almonds, golden & red walnuts, pepitas, pistachios, Kơ Nia), soft dried fruit, low-sugar granola, nut bites & 100% pure cacao.',
+    imageUrl: 'nuts_cafe_pairing_flight_roar',
+    ctaLabelVi: 'Khám phá Cà phê Phối chuẩn',
+    ctaLabelEn: 'Explore Pairing Coffees',
+    ctaPath: '/coffee/roasted',
     visible: true,
   },
   {

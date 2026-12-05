@@ -1,3 +1,9 @@
+export interface JournalSeedGalleryItem {
+  imageKey: string;
+  captionVi: string;
+  captionEn: string;
+}
+
 export interface JournalSeedArticle {
   slug: string;
   category:
@@ -16,6 +22,8 @@ export interface JournalSeedArticle {
   author: string;
   readMinutes: number;
   imageKey: string;
+  gallery?: JournalSeedGalleryItem[];
+  chartType?: string;
 }
 
 export const JOURNAL_SEEDS_BATCH_A: JournalSeedArticle[] = [
@@ -88,7 +96,7 @@ Following post-1975 agricultural expansion, [*Coffea canephora* (Robusta)](/jour
 For ROAR Coffee, heritage is not static nostalgia. **Roots** honors the highland farmers featured on our [Origins Map](/origins); **Originality** celebrates [Robusta House Blend](/product/robusta-house-blend), Culi, and Arabica on equal footing; and **Artistry** carries forward through [our B050 Manifesto](/journal/roar-coffee-khoi-ban-linh-dam-chat-rieng).`,
     author: 'ROAR Editorial Research',
     readMinutes: 7,
-    imageKey: 'hero_highland_harvest_banner',
+    imageKey: 'journal_ethiopia_heritage',
   },
 
   // B002
@@ -162,7 +170,7 @@ Young coffee seedlings require **3–4 years** before yielding a first commercia
 Respecting coffee botany means waiting until cherries finish accumulating fruit sugars on the branch. That agricultural patience translates directly into denser [Robusta S18](/product/roasted-beans-robusta-s18) and [Arabica S18](/product/roasted-beans-arabica-s18) roasted lots with clean sweetness and minimal astringency.`,
     author: 'ROAR Agronomy Desk',
     readMinutes: 6,
-    imageKey: 'origin_central_highlands',
+    imageKey: 'journal_coffee_botany',
   },
 
   // B003
@@ -236,7 +244,7 @@ Neither species holds a monopoly on quality. As explored in [B015 — Fine Robus
 The name **ROAR** unites **RO**busta and **AR**abica. Experience this equilibrium in [Signature Reserve](/product/signature-reserve) (60% Robusta · 20% Culi · 20% Arabica CBU) or read [Robusta & Arabica Blending Science (B037)](/journal/phoi-tron-robusta-va-arabica-khoa-hoc-cua-su-can-bang).`,
     author: 'ROAR Coffee Science Desk',
     readMinutes: 7,
-    imageKey: 'journal_tasting_archetypes',
+    imageKey: 'product_arabica_selection',
   },
 
   // B004
@@ -298,7 +306,7 @@ While volcanic basalt plateaus across [Đắk Lắk and Đắk Nông (B011)](/jo
 Vietnam earns global recognition by elevating its own terroirs—exemplified across [Robusta House Blend](/product/robusta-house-blend) and [Arabica Selection](/product/arabica-selection).`,
     author: 'ROAR Origins Research',
     readMinutes: 6,
-    imageKey: 'origin_central_highlands',
+    imageKey: 'green_arabica_honey',
   },
 
   // B005
@@ -364,7 +372,7 @@ World Coffee Research (WCR) emphasizes three interacting variables:
 ROAR evaluates **genetics × microclimate × post-harvest craft** together rather than treating altitude as a simplistic scoreboard.`,
     author: 'ROAR Agronomy Desk',
     readMinutes: 7,
-    imageKey: 'journal_caudat_arabica',
+    imageKey: 'arabica_s18_cbu_beans',
   },
 
   // B006
@@ -434,7 +442,7 @@ During the final 60 days of maturation, cherries accumulate soluble sugars along
 Every sensory nuance unlocked in [CU-S18](/product/roasted-beans-culi-s18) or [RO-S18-HONEY](/product/roasted-beans-robusta-s18-honey) starts on the branch before milling begins.`,
     author: 'ROAR Processing Lab',
     readMinutes: 6,
-    imageKey: 'journal_coffee_processes',
+    imageKey: 'green_culi_natural',
   },
 
   // B007 (Upgraded Deep Article)
@@ -564,7 +572,7 @@ Alongside sieve grading, gravity tables separate normal two-seeded flat beans fr
 Explore classic heavy body in [Robusta S18](/product/roasted-beans-robusta-s18), clean café espresso in [RO-S18-CBU](/product/roasted-beans-robusta-s18-cbu), or floral clarity in [Arabica S18 CBU](/product/roasted-beans-arabica-s18-cbu).`,
     author: 'ROAR Roastery Engineering',
     readMinutes: 6,
-    imageKey: 'journal_s18_roastery',
+    imageKey: 'robusta_s18_beans',
   },
 
   // B009 (Upgraded Deep Article)
@@ -689,7 +697,7 @@ Clean bitterness fades gracefully on the palate; dry, puckering astringency usua
 Taste two or three coffees as they cool from 65°C toward 35°C. Compare floral clarity in [Arabica Selection](/product/arabica-selection), dense dark body in [Robusta House Blend](/product/robusta-house-blend), and structured **Balance** across [Signature Reserve](/product/signature-reserve).`,
     author: 'ROAR Q-Grader Lab',
     readMinutes: 7,
-    imageKey: 'journal_tasting_archetypes',
+    imageKey: 'journal_cupping_lab',
   },
 
   // B011 (Upgraded Deep Article)
@@ -942,7 +950,7 @@ Unlike vast industrial estates in some regions of the Americas, Vietnam’s coff
 Choosing traceable coffees like [Robusta House Blend](/product/robusta-house-blend) or [Signature Reserve](/product/signature-reserve) rewards growers who invest in ripe harvesting and clean milling. Map all five economic links in [B043 — The Coffee Value Chain](/journal/chuoi-gia-tri-ca-phe-tu-nong-dan-den-nguoi-thuong-thuc).`,
     author: 'ROAR Sourcing Team',
     readMinutes: 5,
-    imageKey: 'origin_central_highlands',
+    imageKey: 'journal_farmer_harvest',
   },
 
   // B015 (Upgraded Deep Article)
@@ -1002,7 +1010,7 @@ Commodity Robusta earned a harsh reputation from strip-picking unripe fruit and 
 Compare [RO-S18-CBU](/product/roasted-beans-robusta-s18-cbu), [AR-S18](/product/roasted-beans-arabica-s18), and our full [27-SKU Green Coffee Matrix](/coffee/green-beans).`,
     author: 'ROAR Agronomy Desk',
     readMinutes: 6,
-    imageKey: 'journal_culi_peaberry',
+    imageKey: 'product_robusta_house',
   },
 
   // B016 (NEW Batch 4)
@@ -1122,7 +1130,7 @@ Following [CBU clean-channel rinsing](/journal/quy-trinh-tach-vo-xat-nhot-cbu-kh
 > **Roaster Insight:** Well-stabilized green lots yield a crisp [First Crack](/journal/phan-ung-maillard-va-first-crack-trong-rang-ca-phe) and vibrant sweetness across [RO-S18-CBU](/product/roasted-beans-robusta-s18-cbu) and [AR-S18-CBU](/product/roasted-beans-arabica-s18-cbu).`,
     author: 'ROAR Processing Lab',
     readMinutes: 6,
-    imageKey: 'journal_cbu_washed',
+    imageKey: 'journal_defect_sorting',
   },
 
   // B018 (NEW Batch 4)
@@ -1180,7 +1188,7 @@ Espresso and Phin extractions depend heavily on barista technique—meaning good
 3. **Prioritize Clean Cup:** Any musty, sour, or chemical taint overrides exotic aromatics. Explore [Post-Roast QC (B036)](/journal/tu-hat-den-tach-kiem-soat-chat-luong-sau-rang) next.`,
     author: 'ROAR Q-Grader Lab',
     readMinutes: 6,
-    imageKey: 'journal_tasting_archetypes',
+    imageKey: 'merch_roar_mug',
   },
 
   // B019 (Upgraded Deep Article)
@@ -1290,7 +1298,7 @@ Between green charge and drum drop, coffee undergoes [Maillard reactions and Fir
 Choose Light-Medium ([AR-S18-CBU](/product/roasted-beans-arabica-s18-cbu)) for V60/Cold Brew, Medium-Dark ([Espresso Gold](/product/roar-espresso-gold)) for balanced 9-bar Espresso, and Dark ([ROAR Đậm](/product/roar-dam-bold)) for intense Phin milk coffee. Dive deeper in [B035 — The Coffee Roasting Matrix](/journal/ma-tran-rang-ca-phe-giong-so-che-va-chien-luoc-nhiet).`,
     author: 'ROAR Head Roaster',
     readMinutes: 6,
-    imageKey: 'product_roasting_drum_clean',
+    imageKey: 'roasted_dam_bold',
   },
 
   // B021 (NEW Batch 5)
@@ -1354,7 +1362,7 @@ Grinding beans just 24 hours off the roaster for a 9-bar espresso forces hot wat
 Whole beans retain aromatics 5–8× longer than ground coffee because grinding multiplies surface exposure to oxygen. Pick up [200g Whole Bean Arabica](/product/ca-phe-hat-arabica-200g) or [S18 café bags](/coffee/roasted-beans) if you own a burr grinder, or choose valve-sealed [ROAR Pre-Ground pouches](/coffee/roasted) calibrated for Phin and Espresso.`,
     author: 'ROAR Roastery Engineering',
     readMinutes: 5,
-    imageKey: 'journal_phin_espresso',
+    imageKey: 'roar_bean_arabica_cbu',
   },
 
   // B022 (NEW Batch 5)
@@ -1536,7 +1544,7 @@ Because fresh [ROAR Espresso (Fox)](/product/roar-espresso) and [ROAR Espresso G
 > - Also read [B019 — S18 Espresso Calibration](/journal/bi-quyet-chon-hat-rang-s18-cho-quan-espresso) for blend tips.`,
     author: 'ROAR Espresso Bar Team',
     readMinutes: 6,
-    imageKey: 'journal_phin_espresso',
+    imageKey: 'journal_espresso_crema',
   },
 
   // B025 (Upgraded Deep Article)
@@ -1594,6 +1602,6 @@ Water can dissolve roughly 28–30% of roasted coffee solids, yet the **SCA Sens
 > **Golden Rule:** Change only **ONE variable per brew** so you clearly taste its impact. Next, optimize the remaining 98.5% of your cup with [B040 — Brewing Water Chemistry](/journal/nuoc-pha-ca-phe-do-cung-khoang-chat-va-huong-vi).`,
     author: 'ROAR Head Barista',
     readMinutes: 6,
-    imageKey: 'product_brewing_ritual',
+    imageKey: 'journal_degassing_bloom',
   },
 ];

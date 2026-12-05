@@ -67,7 +67,12 @@ export type GameKey =
   | 'roarcyberbeat'
   | 'roarsmash'
   | 'roarhex'
-  | 'roargalaxy';
+  | 'roargalaxy'
+  | 'roarsuika'
+  | 'roarpenalty'
+  | 'roarnutsort'
+  | 'roardarts'
+  | 'roarrhythmchef';
 
 export type GameCategoryKey =
   | 'all'
@@ -96,7 +101,9 @@ export const GAME_CATEGORY_MAP: Record<GameKey, Exclude<GameCategoryKey, 'all'>>
   flappyeagle: 'action',
   slitherbean: 'action',
 
-  // Arcade & Thể thao (15)
+  // Arcade & Thể thao (17)
+  roarpenalty: 'arcade',
+  roardarts: 'arcade',
   roarbasket: 'arcade',
   roarsmash: 'arcade',
   roargolf: 'arcade',
@@ -113,7 +120,8 @@ export const GAME_CATEGORY_MAP: Record<GameKey, Exclude<GameCategoryKey, 'all'>>
   clawmachine: 'arcade',
   harvest: 'arcade',
 
-  // Pha chế & Thư giãn (7)
+  // Pha chế & Thư giãn (8)
+  roarrhythmchef: 'barista',
   baristarush: 'barista',
   latteart: 'barista',
   roaster: 'barista',
@@ -122,7 +130,8 @@ export const GAME_CATEGORY_MAP: Record<GameKey, Exclude<GameCategoryKey, 'all'>>
   roarfarm: 'barista',
   roarfish: 'barista',
 
-  // Xếp hình & Ghép khối (12)
+  // Xếp hình & Ghép khối (13)
+  roarsuika: 'puzzle',
   roarhex: 'puzzle',
   roartetris: 'puzzle',
   candysaga: 'puzzle',
@@ -145,7 +154,8 @@ export const GAME_CATEGORY_MAP: Record<GameKey, Exclude<GameCategoryKey, 'all'>>
   roartower: 'strategy',
   coffeejam: 'strategy',
 
-  // Trí tuệ & Giải mã (8)
+  // Trí tuệ & Giải mã (9)
+  roarnutsort: 'brain',
   roarsudoku: 'brain',
   roarmines: 'brain',
   cutbean: 'brain',
@@ -234,6 +244,11 @@ export const GAME_URL_SLUGS: Record<GameKey, string> = {
   roarsmash: 'roar-pickle-smash',
   roarhex: 'roar-hexa-sort',
   roargalaxy: 'roar-astro-blaster',
+  roarsuika: 'roar-suika-drop',
+  roarpenalty: 'roar-penalty-king',
+  roarnutsort: 'roar-nut-sort',
+  roardarts: 'roar-dart-master',
+  roarrhythmchef: 'roar-rhythm-chef',
 };
 
 export function resolveGameKeyFromParam(raw?: string | null): GameKey | null {
@@ -1186,6 +1201,61 @@ export const DEFAULT_GAME_CONFIGS: GameConfigRecord[] = [
     daily_free_plays: 2,
     extra_play_cost_points: 20,
     min_score_to_win: 650,
+    active: 1,
+  },
+  {
+    game_key: 'roarsuika',
+    title_vi: 'ROAR Suika Drop · Ghép Hạt Tây Nguyên',
+    title_en: 'ROAR Suika Drop · Highlands Nut Merge',
+    subtitle_vi: 'Thả & ghép Hạt Bí → Hạnh Nhân → Điều → Mắc Ca → Cacao → Trống Rang Hoàng Kim! 4 cấp độ từ Dễ, Fever x2 & Lắc hũ!',
+    subtitle_en: 'Drop & merge Pumpkin Seed → Almond → Cashew → Macadamia → Cacao → Imperial Roaster with 4 difficulties & 2X Fever!',
+    daily_free_plays: 2,
+    extra_play_cost_points: 20,
+    min_score_to_win: 350,
+    active: 1,
+  },
+  {
+    game_key: 'roarpenalty',
+    title_vi: 'ROAR Penalty King 3D · Đá Luân Lưu Đỉnh Cao',
+    title_en: 'ROAR Penalty King 3D · Stadium Shootout',
+    subtitle_vi: 'Sút xoáy góc chữ A & hóa thân Thủ môn bay người cản phá qua 5 vòng Cúp Vàng ROAR! Hỗ trợ chọn cấp Dễ nhập môn.',
+    subtitle_en: 'Curl top-corner penalties & dive as Goalkeeper across 5 ROAR Cup stages with Easy-first difficulty & crowd stereo SFX!',
+    daily_free_plays: 2,
+    extra_play_cost_points: 20,
+    min_score_to_win: 300,
+    active: 1,
+  },
+  {
+    game_key: 'roarnutsort',
+    title_vi: 'ROAR Nut & Cacao Sort · Rót Tầng Hạt & Cacao',
+    title_en: 'ROAR Nut & Cacao Sort · Glass Jar Puzzle',
+    subtitle_vi: 'Xếp tầng Hạt Điều, Mắc Ca, Xoài Sấy, Cà Phê & Cacao vào hũ thủy tinh kèm âm thanh ASMR nổi, Hoàn tác & +1 Hũ trống!',
+    subtitle_en: 'Sort Roasted Coffee, Cashews, Dried Mango & Pure Cacao into glass jars with ASMR stereo clinks, Undo & Extra Jar!',
+    daily_free_plays: 2,
+    extra_play_cost_points: 20,
+    min_score_to_win: 240,
+    active: 1,
+  },
+  {
+    game_key: 'roardarts',
+    title_vi: 'ROAR Dart Master 501 · Phi Tiêu Hoàng Gia',
+    title_en: 'ROAR Dart Master 501 · Royal Pub Darts',
+    subtitle_vi: 'Phóng phi tiêu bảng gỗ gụ & đồng thau sang trọng, ngắm Bullseye 50đ & Triple x3 qua 5 vòng đấu Pub ROAR!',
+    subtitle_en: 'Precision dual-axis darts on a mahogany & brass board — hit 50pt Bullseyes & Triple rings across 5 Pub stages!',
+    daily_free_plays: 2,
+    extra_play_cost_points: 20,
+    min_score_to_win: 280,
+    active: 1,
+  },
+  {
+    game_key: 'roarrhythmchef',
+    title_vi: 'ROAR Rhythm Chef · Đứng Quầy Cà Phê & Hạt',
+    title_en: 'ROAR Rhythm Chef · Cafe Counter Rush',
+    subtitle_vi: 'Pha Phin Sữa Đá, Mocha Cacao & đóng gói Điều Muối, Granola cho khách VIP qua 5 ca phục vụ kèm Happy Hour 2X!',
+    subtitle_en: 'Serve Phin Milk Coffee, Hot Cacao Mocha & ROAR Nut combos across 5 shifts with Easy guided hints & 2X Happy Hour!',
+    daily_free_plays: 2,
+    extra_play_cost_points: 20,
+    min_score_to_win: 320,
     active: 1,
   },
 ];
@@ -5081,6 +5151,11 @@ export const DEFAULT_GAME_REWARDS: Omit<GameRewardRecord, 'id'>[] = [
     'roarsmash',
     'roarhex',
     'roargalaxy',
+    'roarsuika',
+    'roarpenalty',
+    'roarnutsort',
+    'roardarts',
+    'roarrhythmchef',
   ] as const).flatMap((gk) => [
     {
       game_key: gk,

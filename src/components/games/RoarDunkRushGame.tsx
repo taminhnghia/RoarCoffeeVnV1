@@ -69,6 +69,7 @@ export const RoarDunkRushGame: React.FC<RoarDunkRushGameProps> = ({
   const [timeLeft, setTimeLeft] = useState(60);
   const [streak, setStreak] = useState(0);
   const [makes, setMakes] = useState(0);
+  const [round, setRound] = useState(1);
   const [bgmTrack, setBgmTrack] = useState<BgmTrackId>('funk');
   const [muted, setMuted] = useState(() => stereoArcadeAudio.isMuted());
   const [claiming, setClaiming] = useState(false);
@@ -87,6 +88,7 @@ export const RoarDunkRushGame: React.FC<RoarDunkRushGameProps> = ({
     timeLeft: 60,
     streak: 0,
     makes: 0,
+    round: 1,
     shotIndex: 0,
     // Hoop
     hoopX: W / 2,
@@ -154,6 +156,7 @@ export const RoarDunkRushGame: React.FC<RoarDunkRushGameProps> = ({
     s.timeLeft = 60;
     s.streak = 0;
     s.makes = 0;
+    s.round = 1;
     s.shotIndex = 0;
     s.hoopX = W / 2;
     s.hoopY = 168;
@@ -173,6 +176,7 @@ export const RoarDunkRushGame: React.FC<RoarDunkRushGameProps> = ({
     setTimeLeft(60);
     setStreak(0);
     setMakes(0);
+    setRound(1);
     setClaimed(false);
     setClaimError('');
     setShowFx(false);
@@ -453,6 +457,25 @@ export const RoarDunkRushGame: React.FC<RoarDunkRushGameProps> = ({
                     color: '#38BDF8',
                     life: 0.9,
                     scale: 0.9,
+                  });
+                }
+                // Tournament Round Clear milestone every 4 baskets!
+                const nextRound = Math.floor(s.makes / 4) + 1;
+                if (nextRound > s.round) {
+                  s.round = nextRound;
+                  const roundBonus = 100 * (nextRound - 1);
+                  s.score += roundBonus;
+                  s.timeLeft = Math.min(75, s.timeLeft + 8);
+                  setRound(s.round);
+                  stereoArcadeAudio.victoryFanfare();
+                  emitBurst(W / 2, 130, '#FDE047', 30, 290);
+                  s.floats.push({
+                    x: W / 2,
+                    y: 120,
+                    text: `ROUND ${s.round}! +${roundBonus} · +8s`,
+                    color: '#FDE047',
+                    life: 1.4,
+                    scale: 1.15,
                   });
                 }
                 setScore(s.score);
@@ -819,22 +842,26 @@ export const RoarDunkRushGame: React.FC<RoarDunkRushGameProps> = ({
       />
 
       {/* Telemetry HUD */}
-      <div className="w-full grid grid-cols-4 gap-1.5 bg-[#041C12] border border-[#C6A667]/30 rounded-xl p-2 text-white">
-        <div className="bg-black/35 rounded-lg px-2 py-1.5 text-center">
+      <div className="w-full grid grid-cols-5 gap-1.5 bg-[#041C12] border border-[#C6A667]/30 rounded-xl p-2 text-white">
+        <div className="bg-black/35 rounded-lg px-1.5 py-1.5 text-center">
+          <div className="text-[10px] text-white/60 font-semibold">{isVi ? 'Vòng' : 'Round'}</div>
+          <div className="font-mono text-sm font-black text-sky-300 tabular-nums">R{round}</div>
+        </div>
+        <div className="bg-black/35 rounded-lg px-1.5 py-1.5 text-center">
           <div className="text-[10px] text-white/60 font-semibold">{isVi ? 'Điểm' : 'Score'}</div>
           <div className="font-mono text-sm font-black text-[#FDE047] tabular-nums">{score}</div>
         </div>
-        <div className="bg-black/35 rounded-lg px-2 py-1.5 text-center">
-          <div className="text-[10px] text-white/60 font-semibold">{isVi ? 'Thời gian' : 'Time'}</div>
+        <div className="bg-black/35 rounded-lg px-1.5 py-1.5 text-center">
+          <div className="text-[10px] text-white/60 font-semibold">{isVi ? 'Giờ' : 'Time'}</div>
           <div className={`font-mono text-sm font-black tabular-nums ${timeLeft <= 10 ? 'text-rose-400' : 'text-emerald-400'}`}>
             {timeLeft}s
           </div>
         </div>
-        <div className="bg-black/35 rounded-lg px-2 py-1.5 text-center">
+        <div className="bg-black/35 rounded-lg px-1.5 py-1.5 text-center">
           <div className="text-[10px] text-white/60 font-semibold">{isVi ? 'Chuỗi' : 'Streak'}</div>
           <div className="font-mono text-sm font-black text-orange-400 tabular-nums">{streak}</div>
         </div>
-        <div className="bg-black/35 rounded-lg px-2 py-1.5 text-center">
+        <div className="bg-black/35 rounded-lg px-1.5 py-1.5 text-center">
           <div className="text-[10px] text-white/60 font-semibold">{isVi ? 'Kỷ lục' : 'Best'}</div>
           <div className="font-mono text-sm font-black text-[#C6A667] tabular-nums">{bestScore}</div>
         </div>

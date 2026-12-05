@@ -2,26 +2,42 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   Check,
+  Clock,
+  Coffee,
   Copy,
+  Download,
+  Flag,
   Gift,
+  Heart,
+  Lock,
   Plus,
   Share2,
   ShoppingBag,
   Sparkles,
   Volume2,
   VolumeX,
-  X,
 } from 'lucide-react';
+import { AdaptiveLogo } from '../components/AdaptiveLogo';
 import { MediaImage } from '../components/MediaImage';
+import { WaxSealBadge } from '../components/gift/WaxSealBadge';
+import {
+  playGiftUnsealChime,
+  renderGiftCardImage,
+  triggerFileDownload,
+} from '../components/gift/giftExportUtils';
 import { type Product, useStore } from '../context/StoreContext';
 import { useI18n } from '../i18n/I18nContext';
 import { fetchProductsWithFallback } from '../lib/staticFallback';
 import {
-  createWaxSealGiftCard,
   loadWaxSealGiftCard,
   markWaxSealGiftClaimed,
-  type CloudGiftCardRecord,
 } from '../lib/growthCloudService';
+import {
+  getOccasionByCode,
+  getPersonalityById,
+  getTemplateByCode,
+  type GiftCardV2Record,
+} from '../lib/roarGiftCatalog';
 
 interface GiftProductItem {
   id: number;
@@ -34,36 +50,40 @@ interface GiftProductItem {
   price_vnd: number;
   price_usd: number;
   image_key: string;
-  variants: Array<{ label: string; priceVnd: number; priceUsd: number }>;
+  stock_qty?: number;
+  status?: string;
+  variants: Array<{ label?: string; label_vi?: string; priceVnd?: number; price_vnd?: number; priceUsd?: number; price_usd?: number }>;
 }
 
-interface GiftUnboxingData extends CloudGiftCardRecord {
+interface HydratedGiftV2 extends GiftCardV2Record {
+  revealSenderName?: string;
   products: GiftProductItem[];
 }
 
-function playWarmUnboxingChime() {
+function getSafeVideoEmbedUrl(rawUrl?: string): string | null {
+  if (!rawUrl) return null;
   try {
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const notes = [392.0, 493.88, 587.33, 783.99, 987.77]; // G4 B4 D5 G5 B5 warm chord
-    notes.forEach((freq, i) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.value = freq;
-      const start = ctx.currentTime + i * 0.085;
-      gain.gain.setValueAtTime(0.0001, start);
-      gain.gain.exponentialRampToValueAtTime(0.09, start + 0.04);
-      gain.gain.exponentialRampToValueAtTime(0.0001, start + 1.35);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(start);
-      osc.stop(start + 1.4);
-    });
+    const u = new URL(rawUrl.trim());
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+    const host = u.hostname.replace(/^www\./, '').toLowerCase();
+    if (host === 'youtu.be') {
+      const id = u.pathname.replace(/^\/+/, '').split('/')[0];
+      if (/^[A-Za-z0-9_-]{6,20}$/.test(id)) return `https://www.youtube-nocookie.com/embed/${id}`;
+    }
+    if (host === 'youtube.com' || host === 'm.youtube.com') {
+      let id = u.searchParams.get('v') || '';
+      if (!id && u.pathname.startsWith('/shorts/')) id = u.pathname.split('/')[2] || '';
+      if (!id && u.pathname.startsWith('/embed/')) id = u.pathname.split('/')[2] || '';
+      if (/^[A-Za-z0-9_-]{6,20}$/.test(id)) return `https://www.youtube-nocookie.com/embed/${id}`;
+    }
+    if (host === 'vimeo.com' || host === 'player.vimeo.com') {
+      const match = u.pathname.match(/\/(\d{5,15})/);
+      if (match?.[1]) return `https://player.vimeo.com/video/${match[1]}`;
+    }
   } catch {
-    // ignore Web Audio block
+    return null;
   }
+  return null;
 }
 
 function toGiftProductItem(p: Product): GiftProductItem {
@@ -78,17 +98,33 @@ function toGiftProductItem(p: Product): GiftProductItem {
     price_vnd: p.price_vnd,
     price_usd: p.price_usd,
     image_key: p.image_key,
+    stock_qty: p.variants?.[0]?.stock ?? 10,
+    status: p.status,
     variants: Array.isArray(p.variants) ? p.variants : [],
   };
 }
 
-const ScratchVoucherCard: React.FC<{
+const ScratchGoldFoilCard: React.FC<{
   voucherCode: string;
+  voucherTitle?: string;
+  isValid: boolean;
+  invalidReason?: string;
   soundEnabled: boolean;
+  reducedMotion: boolean;
   onRevealed: () => void;
   onCopy: () => void;
   copied: boolean;
-}> = ({ voucherCode, soundEnabled, onRevealed, onCopy, copied }) => {
+}> = ({
+  voucherCode,
+  voucherTitle,
+  isValid,
+  invalidReason,
+  soundEnabled,
+  reducedMotion,
+  onRevealed,
+  onCopy,
+  copied,
+}) => {
   const { t } = useI18n();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const drawingRef = useRef(false);
@@ -106,15 +142,14 @@ const ScratchVoucherCard: React.FC<{
     const h = canvas.height;
     ctx.globalCompositeOperation = 'source-over';
     const grad = ctx.createLinearGradient(0, 0, w, h);
-    grad.addColorStop(0, '#E3C482');
-    grad.addColorStop(0.35, '#C6A667');
-    grad.addColorStop(0.65, '#B28C43');
-    grad.addColorStop(1, '#DFC07A');
+    grad.addColorStop(0, '#EBCE8D');
+    grad.addColorStop(0.4, '#C6A667');
+    grad.addColorStop(0.75, '#AA843B');
+    grad.addColorStop(1, '#E5C67E');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
 
-    // Subtle metallic brushed grain lines
-    ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+    ctx.strokeStyle = 'rgba(255,255,255,0.18)';
     ctx.lineWidth = 1;
     for (let y = 4; y < h; y += 6) {
       ctx.beginPath();
@@ -124,16 +159,16 @@ const ScratchVoucherCard: React.FC<{
     }
 
     ctx.fillStyle = '#1E1608';
-    ctx.font = 'bold 13px monospace';
+    ctx.font = 'bold 12px monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(t('✦ CÀO NHŨ VÀNG NHẬN MÃ QUÀ ✦', '✦ SCRATCH GOLD FOIL TO REVEAL ✦'), w / 2, h / 2);
+    ctx.fillText(t('✦ CÀO NHŨ VÀNG NHẬN BẤT NGỜ ✦', '✦ SCRATCH GOLD FOIL TO REVEAL ✦'), w / 2, h / 2);
   }, [voucherCode, t]);
 
   const finishReveal = () => {
     if (revealed) return;
     setRevealed(true);
-    if (soundEnabled) playWarmUnboxingChime();
+    if (soundEnabled) playGiftUnsealChime('chime_warm');
     onRevealed();
   };
 
@@ -149,7 +184,7 @@ const ScratchVoucherCard: React.FC<{
 
     ctx.globalCompositeOperation = 'destination-out';
     ctx.beginPath();
-    ctx.arc(x, y, 22, 0, Math.PI * 2);
+    ctx.arc(x, y, 24, 0, Math.PI * 2);
     ctx.fill();
 
     strokesRef.current += 1;
@@ -161,57 +196,58 @@ const ScratchVoucherCard: React.FC<{
         for (let i = 3; i < pixels.length; i += 16) {
           if (pixels[i] === 0) cleared += 4;
         }
-        if (cleared / total >= 0.42) {
-          finishReveal();
-        }
+        if (cleared / total >= 0.4) finishReveal();
       } catch {
-        if (strokesRef.current >= 28) finishReveal();
+        if (strokesRef.current >= 24) finishReveal();
       }
     }
   };
 
   return (
-    <div className="space-y-2">
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-[11px] font-mono uppercase tracking-widest opacity-75">
+    <div className="space-y-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs font-medium opacity-80">
           {revealed
-            ? t('Mã đặc quyền đã mở khóa', 'Exclusive Gift Voucher Unlocked')
-            : t('Cào lớp nhũ vàng bên dưới để mở mã quà', 'Scratch the gold foil to unveil your code')}
+            ? isValid
+              ? voucherTitle || t('Mã ưu đãi đã được xác thực phía máy chủ', 'Server-verified reward unlocked')
+              : invalidReason === 'expired'
+                ? t('Mã ưu đãi trên thiệp này đã hết hạn', 'This voucher has expired')
+                : t('Mã ưu đãi không còn khả dụng', 'This voucher is no longer active')
+            : t('Cào lớp nhũ vàng hoặc nhấn Mở nhanh để nhận bất ngờ', 'Scratch gold foil or use Quick Reveal')}
         </p>
         {!revealed && (
           <button
             type="button"
             onClick={finishReveal}
-            className="text-[11px] font-semibold underline opacity-75 hover:opacity-100 cursor-pointer"
+            className="text-xs font-semibold underline opacity-85 hover:opacity-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6A667] rounded px-1"
           >
-            {t('Lật nhanh', 'Reveal now')}
+            {t('Mở nhanh (Accessibility)', 'Quick Reveal')}
           </button>
         )}
       </div>
 
-      <div className="relative w-full max-w-[320px] h-[64px] rounded-xl overflow-hidden border border-[#C6A667]/60 bg-black/20 select-none touch-none">
-        {/* Revealed code layer */}
+      <div className="relative w-full max-w-[340px] h-[68px] rounded-xl overflow-hidden border border-[#C6A667]/65 bg-black/25 select-none touch-none">
         <div className="absolute inset-0 flex items-center justify-between px-4">
-          <span className="text-xl font-mono font-bold tracking-wider text-[#E6CC93]">
+          <span className={`text-lg sm:text-xl font-mono font-bold tracking-wider ${isValid ? 'text-[#E6CC93]' : 'text-white/50 line-through'}`}>
             {voucherCode}
           </span>
-          <button
-            type="button"
-            onClick={onCopy}
-            className="px-2.5 py-1.5 rounded-lg border border-white/25 hover:border-[#C6A667] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer text-white"
-            aria-label="Copy voucher"
-          >
-            {copied ? <Check className="w-3.5 h-3.5 text-[#7CE0A8]" /> : <Copy className="w-3.5 h-3.5" />}
-            <span>{copied ? t('Đã chép', 'Copied') : t('Chép', 'Copy')}</span>
-          </button>
+          {isValid && (
+            <button
+              type="button"
+              onClick={onCopy}
+              className="px-2.5 py-1.5 rounded-lg border border-white/25 hover:border-[#C6A667] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer text-white"
+            >
+              {copied ? <Check className="w-3.5 h-3.5 text-[#7CE0A8]" /> : <Copy className="w-3.5 h-3.5" />}
+              <span>{copied ? t('Đã chép', 'Copied') : t('Chép', 'Copy')}</span>
+            </button>
+          )}
         </div>
 
-        {/* Interactive gold foil scratch canvas */}
-        {!revealed && (
+        {!revealed && !reducedMotion && (
           <canvas
             ref={canvasRef}
-            width={320}
-            height={64}
+            width={340}
+            height={68}
             onPointerDown={(e) => {
               drawingRef.current = true;
               (e.currentTarget as HTMLCanvasElement).setPointerCapture(e.pointerId);
@@ -230,6 +266,16 @@ const ScratchVoucherCard: React.FC<{
             className="absolute inset-0 w-full h-full cursor-crosshair"
           />
         )}
+
+        {!revealed && reducedMotion && (
+          <button
+            type="button"
+            onClick={finishReveal}
+            className="absolute inset-0 w-full h-full bg-gradient-to-r from-[#D8B66E] to-[#B68E40] text-[#1D1508] text-xs font-bold tracking-wider uppercase cursor-pointer"
+          >
+            {t('Nhấn để mở lớp nhũ vàng', 'Tap to Reveal Gold Foil')}
+          </button>
+        )}
       </div>
     </div>
   );
@@ -240,37 +286,52 @@ export const GiftUnboxingPage: React.FC = () => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const { lang, t, localePath } = useI18n();
-  const { apiFetch, addToCart, formatPrice, setPendingVoucherCode, showToast, user } = useStore();
+  const { apiFetch, addToCart, formatPrice, setPendingVoucherCode, showToast } = useStore();
 
   const effectiveToken = token || 'roar-reserve-gift-demo';
   const encodedQuery = searchParams.get('g');
 
-  const [catalogProducts, setCatalogProducts] = useState<Product[]>([]);
-  const [gift, setGift] = useState<GiftUnboxingData | null>(null);
+  const [gift, setGift] = useState<HydratedGiftV2 | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
   const [stage, setStage] = useState<'sealed' | 'breaking' | 'opened'>('sealed');
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const [reducedMotion, setReducedMotion] = useState(() =>
+    typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  );
+  const [pinInput, setPinInput] = useState('');
+  const [pinError, setPinError] = useState('');
+  const [verifyingPin, setVerifyingPin] = useState(false);
+  const [secretRevealed, setSecretRevealed] = useState(false);
+  const [senderRevealed, setSenderRevealed] = useState(false);
+  const [reloadNonce, setReloadNonce] = useState(0);
+  const [countdownMs, setCountdownMs] = useState<number>(0);
   const [claimed, setClaimed] = useState(false);
   const [copiedVoucher, setCopiedVoucher] = useState(false);
+  const [savingKeepsake, setSavingKeepsake] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportReason, setReportReason] = useState('inappropriate');
+  const [reportSubmitted, setReportSubmitted] = useState(false);
+  const [selectedVariantBySlug, setSelectedVariantBySlug] = useState<Record<string, number>>({});
 
-  // Inline Wax-Seal Gift Card Creator Modal
-  const [creatorOpen, setCreatorOpen] = useState(false);
-  const [senderInput, setSenderInput] = useState(user?.fullName || '');
-  const [recipientInput, setRecipientInput] = useState('');
-  const [messageInput, setMessageInput] = useState('');
-  const [themeInput, setThemeInput] = useState<'gold' | 'emerald' | 'cream'>('gold');
-  const [selectedSlugs, setSelectedSlugs] = useState<string[]>(['signature-reserve', 'arabica-selection']);
-  const [creating, setCreating] = useState(false);
-  const [createdShareUrl, setCreatedShareUrl] = useState('');
-  const [createdSharePath, setCreatedSharePath] = useState('');
-  const [copiedLink, setCopiedLink] = useState(false);
-
+  // Privacy: Always set noindex, nofollow on private gift card pages
   useEffect(() => {
-    if (user?.fullName && !senderInput) {
-      setSenderInput(user.fullName);
+    if (typeof document === 'undefined') return;
+    let meta = document.querySelector('meta[name="robots"]') as HTMLMetaElement | null;
+    const prev = meta?.getAttribute('content') || null;
+    if (!meta) {
+      meta = document.createElement('meta');
+      meta.name = 'robots';
+      document.head.appendChild(meta);
     }
-  }, [user?.fullName, senderInput]);
+    meta.setAttribute('content', 'noindex, nofollow');
+    return () => {
+      if (meta) {
+        if (prev) meta.setAttribute('content', prev);
+        else meta.remove();
+      }
+    };
+  }, [effectiveToken]);
 
   useEffect(() => {
     let active = true;
@@ -278,72 +339,108 @@ export const GiftUnboxingPage: React.FC = () => {
     setErrorMsg('');
     setStage('sealed');
     setClaimed(false);
+    setSecretRevealed(false);
+    setSenderRevealed(false);
 
-    Promise.all([
-      loadWaxSealGiftCard(effectiveToken, encodedQuery),
-      fetchProductsWithFallback().catch(() => [] as Product[]),
-    ])
-      .then(async ([cloudCard, allProducts]) => {
-        if (!active) return;
-        const retailList = allProducts.filter(
-          (p) => p.status !== 'draft' && p.category !== 'green_bean' && !p.slug.startsWith('gift-voucher-')
-        );
-        setCatalogProducts(retailList);
+    const loadAll = async () => {
+      const [allProducts, v2Res] = await Promise.all([
+        fetchProductsWithFallback().catch(() => [] as Product[]),
+        apiFetch(`/api/gift/cards/${encodeURIComponent(effectiveToken)}`).catch(() => null),
+      ]);
+      if (!active) return;
+      const retailList = allProducts.filter(
+        (p) => p.status !== 'draft' && p.category !== 'green_bean' && !p.slug.startsWith('gift-voucher-')
+      );
 
-        let resolvedCard = cloudCard;
-        let apiProducts: GiftProductItem[] | null = null;
+      if (v2Res && v2Res.status === 410) {
+        setErrorMsg(t('Tấm thiệp này đã được người gửi thu hồi quyền truy cập.', 'This card was revoked by its sender.'));
+        setGift(null);
+        return;
+      }
 
-        // Also check backend /api/gifts/unboxing/:token if local/cloud didn't find it
-        if (!resolvedCard) {
-          try {
-            const res = await apiFetch(
-              `/api/gifts/unboxing/${encodeURIComponent(effectiveToken)}${
-                encodedQuery ? `?g=${encodeURIComponent(encodedQuery)}` : ''
-              }`
-            );
-            const data = await res.json().catch(() => null);
-            if (res.ok && data?.gift) {
-              resolvedCard = data.gift as CloudGiftCardRecord;
-              if (Array.isArray(data.gift.products)) {
-                apiProducts = data.gift.products as GiftProductItem[];
-              }
-            }
-          } catch {
-            // fallback handled below
+      if (v2Res && v2Res.ok) {
+        const data = await v2Res.json().catch(() => null);
+        if (data?.gift) {
+          const g = data.gift as HydratedGiftV2;
+          if ((!g.products || g.products.length === 0) && g.productSlugs?.length && !g.isPinLocked && !g.isTimeLocked) {
+            g.products = g.productSlugs
+              .map((s) => retailList.find((p) => p.slug === s))
+              .filter((x): x is Product => Boolean(x))
+              .map(toGiftProductItem);
           }
-        }
-
-        if (!active) return;
-
-        if (!resolvedCard) {
-          setErrorMsg(
-            t(
-              'Thiệp quà tặng không tồn tại hoặc đã hết hạn. Bạn có thể mở thiệp mẫu hoặc tự tạo thiệp mới ngay!',
-              'Gift card not found or expired. You can open the sample card or create your own!'
-            )
-          );
-          setGift(null);
+          setGift(g);
+          if (g.claimedAt) setClaimed(true);
           return;
         }
+      }
 
-        let matchedProducts: GiftProductItem[] = apiProducts || [];
-        if (matchedProducts.length === 0 && retailList.length > 0) {
-          const slugs = resolvedCard.productSlugs || [];
-          matchedProducts = slugs
-            .map((s) => retailList.find((p) => p.slug === s))
-            .filter((x): x is Product => Boolean(x))
-            .map(toGiftProductItem);
-          if (matchedProducts.length === 0) {
-            matchedProducts = retailList.slice(0, 2).map(toGiftProductItem);
-          }
-        }
-
+      // Backwards-compatible fallback to legacy cloud/URL-encoded/?g=/roar-reserve-gift-demo cards
+      const legacy = await loadWaxSealGiftCard(effectiveToken, encodedQuery);
+      if (!active) return;
+      if (legacy) {
+        const themeMap: Record<string, string> = { gold: 'black_gold', emerald: 'forest_green', cream: 'natural_cream' };
+        const matchedProducts = (legacy.productSlugs || [])
+          .map((s) => retailList.find((p) => p.slug === s))
+          .filter((x): x is Product => Boolean(x))
+          .map(toGiftProductItem);
         setGift({
-          ...resolvedCard,
-          products: matchedProducts,
+          giftId: legacy.giftToken,
+          isLegacy: true,
+          senderName: legacy.senderName,
+          senderIdentityMode: 'visible',
+          recipientName: legacy.recipientName,
+          occasionCode: 'just_because',
+          templateCode: themeMap[legacy.cardTheme] || 'black_gold',
+          personalityId: null,
+          sealCode: 'roar_logo',
+          sealFinish: 'gold',
+          sealEffect3d: true,
+          cardTitle: lang === 'en' ? legacy.giftSummaryEn : legacy.giftSummaryVi,
+          message: legacy.message,
+          signature: '',
+          secretMessage: '',
+          hasSecretMessage: false,
+          language: lang,
+          hasPin: false,
+          isPinLocked: false,
+          isTimeLocked: false,
+          audioMood: legacy.audioMood || 'chime_warm',
+          giftMode: legacy.voucherCode ? 'promo_voucher' : matchedProducts.length ? 'coffee_suggestion' : 'card_only',
+          voucherCode: legacy.voucherCode || '',
+          voucherMeta: legacy.voucherCode
+            ? {
+                code: legacy.voucherCode,
+                titleVi: `Mã ưu đãi quà tặng ${legacy.voucherCode}`,
+                titleEn: `Gift Voucher ${legacy.voucherCode}`,
+                discountType: 'percent',
+                discountValue: 12,
+                minOrderValue: 0,
+                isValid: true,
+              }
+            : null,
+          productSlugs: legacy.productSlugs || [],
+          products: matchedProducts.length ? matchedProducts : retailList.slice(0, 2).map(toGiftProductItem),
+          status: 'active',
+          openedCount: legacy.openedCount || 1,
+          sealBrokenCount: 0,
+          scratchCompletedCount: 0,
+          claimedAt: legacy.claimedAt || null,
+          createdAt: new Date().toISOString(),
         });
-        if (resolvedCard.claimedAt) setClaimed(true);
-      })
+        if (legacy.claimedAt) setClaimed(true);
+        return;
+      }
+
+      setErrorMsg(
+        t(
+          'Thiệp quà tặng không tồn tại hoặc đã hết hạn. Bạn có thể trải nghiệm thiệp mẫu hoặc tự tạo thiệp mới ngay!',
+          'Gift card not found or expired. Open the sample card or create your own!'
+        )
+      );
+      setGift(null);
+    };
+
+    loadAll()
       .catch(() => {
         if (active) setErrorMsg(t('Không thể tải thiệp quà tặng.', 'Unable to load gift card.'));
       })
@@ -354,203 +451,368 @@ export const GiftUnboxingPage: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [effectiveToken, encodedQuery, apiFetch]);
+  }, [effectiveToken, encodedQuery, apiFetch, reloadNonce]);
 
-  const selectableProducts = useMemo(() => catalogProducts.slice(0, 8), [catalogProducts]);
+  // Live countdown ticker for Time-Locked cards; automatically unlocks at 00:00:00
+  useEffect(() => {
+    if (!gift?.isTimeLocked || !gift.openAt) {
+      setCountdownMs(0);
+      return;
+    }
+    const target = new Date(gift.openAt).getTime();
+    if (!Number.isFinite(target)) return;
+    const tick = () => {
+      const rem = target - Date.now();
+      if (rem <= 0) {
+        setCountdownMs(0);
+        setReloadNonce((n) => n + 1);
+      } else {
+        setCountdownMs(rem);
+      }
+    };
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [gift?.isTimeLocked, gift?.openAt]);
 
+  const countdownParts = useMemo(() => {
+    const totalSec = Math.max(0, Math.floor(countdownMs / 1000));
+    return {
+      days: Math.floor(totalSec / 86400),
+      hours: Math.floor((totalSec % 86400) / 3600),
+      minutes: Math.floor((totalSec % 3600) / 60),
+      seconds: totalSec % 60,
+    };
+  }, [countdownMs]);
+
+  const videoEmbedUrl = useMemo(() => getSafeVideoEmbedUrl(gift?.attachmentVideoUrl), [gift?.attachmentVideoUrl]);
+
+  const activeTemplate = useMemo(() => getTemplateByCode(gift?.templateCode), [gift?.templateCode]);
+  const activePersonality = useMemo(() => getPersonalityById(gift?.personalityId), [gift?.personalityId]);
+  const activeOccasion = useMemo(() => getOccasionByCode(gift?.occasionCode), [gift?.occasionCode]);
+
+  const postEvent = (eventName: string, extra: Record<string, unknown> = {}) => {
+    if (!gift) return;
+    apiFetch(`/api/gift/cards/${encodeURIComponent(gift.giftId)}/event`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ eventName, ...extra }),
+    }).catch(() => {});
+  };
+
+  const handleVerifyPin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!gift || !pinInput.trim()) return;
+    setVerifyingPin(true);
+    setPinError('');
+    try {
+      const res = await apiFetch(`/api/gift/cards/${encodeURIComponent(gift.giftId)}/verify-pin`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin: pinInput.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.gift) {
+        setPinError(data?.error || t('Mã PIN không chính xác.', 'Incorrect PIN.'));
+        return;
+      }
+      setGift(data.gift as HydratedGiftV2);
+      setPinInput('');
+      showToast(t('Đã mở khóa thiệp riêng tư!', 'Private card unlocked!'));
+    } catch {
+      setPinError(t('Không thể xác thực mã PIN lúc này.', 'Could not verify PIN right now.'));
+    } finally {
+      setVerifyingPin(false);
+    }
+  };
+
+  // Scene 02: Break the Golden Wax Seal
   const handleBreakSeal = () => {
-    if (stage !== 'sealed') return;
-    if (soundEnabled) playWarmUnboxingChime();
+    if (stage !== 'sealed' || !gift) return;
+    if (soundEnabled) playGiftUnsealChime(gift.audioMood || activeTemplate.audio_mood);
+    postEvent('gift_seal_broken');
+    if (reducedMotion) {
+      setStage('opened');
+      postEvent('gift_message_viewed');
+      return;
+    }
     setStage('breaking');
     window.setTimeout(() => {
       setStage('opened');
+      postEvent('gift_message_viewed');
     }, 620);
   };
 
-  const handleClaimGift = async (alsoAddProducts: boolean) => {
-    if (!gift) return;
+  const handleClaimVoucher = async () => {
+    if (!gift || !gift.voucherCode) return;
     try {
-      await markWaxSealGiftClaimed(gift.giftToken);
-      apiFetch(`/api/gifts/unboxing/${encodeURIComponent(gift.giftToken)}/claim`, {
+      const res = await apiFetch(`/api/gift/cards/${encodeURIComponent(gift.giftId)}/claim`, {
         method: 'POST',
-      }).catch(() => {});
-
-      const code = gift.voucherCode || 'ROARCOMBO12';
-      setPendingVoucherCode(code);
-      setClaimed(true);
-      if (alsoAddProducts && gift.products.length > 0) {
-        gift.products.forEach((p) => {
-          const firstVar = p.variants?.[0];
-          addToCart({
-            productId: p.id,
-            slug: p.slug,
-            sku: p.sku,
-            nameVi: p.name_vi,
-            nameEn: p.name_en,
-            variantLabel: firstVar?.label || '250g',
-            unitPriceVnd: firstVar?.priceVnd || p.price_vnd,
-            unitPriceUsd: firstVar?.priceUsd || p.price_usd,
-            quantity: 1,
-            imageKey: p.image_key,
-          });
-        });
-      }
-      showToast(
-        t(
-          `Đã nhận quà & tự động áp dụng mã ưu đãi ${code}!`,
-          `Gift claimed & voucher ${code} applied automatically!`
-        )
-      );
-    } catch {
-      showToast(t('Có lỗi khi nhận quà, vui lòng thử lại.', 'Could not claim gift right now.'));
-    }
-  };
-
-  const handleCopyVoucher = () => {
-    if (!gift?.voucherCode) return;
-    navigator.clipboard?.writeText(gift.voucherCode).catch(() => {});
-    setCopiedVoucher(true);
-    setTimeout(() => setCopiedVoucher(false), 1800);
-  };
-
-  const toggleProductSlug = (slug: string) => {
-    setSelectedSlugs((prev) => {
-      if (prev.includes(slug)) return prev.filter((s) => s !== slug);
-      if (prev.length >= 2) return [prev[1], slug];
-      return [...prev, slug];
-    });
-  };
-
-  const handleCreateCustomGift = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setCreating(true);
-    try {
-      const cleanSender = senderInput.trim() || user?.fullName || t('Người bạn từ ROAR COFFEE', 'Your ROAR COFFEE Friend');
-      const cleanRecipient = recipientInput.trim() || t('Người bạn trân quý', 'Someone Special');
-      const cleanMessage =
-        messageInput.trim() ||
-        t(
-          'Chúc bạn mỗi buổi sáng thật tỉnh táo, bản lĩnh và trọn vị với hương cà phê Cao nguyên Việt Nam!',
-          'Wishing you bold, energized mornings with authentic Vietnamese Highland coffee!'
-        );
-      const slugs = selectedSlugs.length > 0 ? selectedSlugs : selectableProducts.slice(0, 2).map((p) => p.slug);
-
-      const created = await createWaxSealGiftCard({
-        senderName: cleanSender,
-        recipientName: cleanRecipient,
-        message: cleanMessage,
-        cardTheme: themeInput,
-        voucherCode: 'ROARCOMBO12',
-        giftSummaryVi: 'Thiệp Sáp Vàng Cá Nhân Hóa · ROAR COFFEE',
-        giftSummaryEn: 'Personalized Wax-Seal Gift Card · ROAR COFFEE',
-        productSlugs: slugs,
-        audioMood: 'cafe',
       });
-
-      const fullUrl = `${window.location.origin}${localePath(created.sharePath)}`;
-      setCreatedSharePath(created.sharePath);
-      setCreatedShareUrl(fullUrl);
-      navigator.clipboard?.writeText(fullUrl).catch(() => {});
-      showToast(
-        t(
-          'Đã đóng dấu sáp vàng & sao chép link gửi bạn bè!',
-          'Wax-seal gift card created & link copied!'
-        )
-      );
-    } finally {
-      setCreating(false);
+      const data = await res.json().catch(() => null);
+      if (gift.isLegacy) {
+        await markWaxSealGiftClaimed(gift.giftId);
+      }
+      if (!res.ok && data?.error) {
+        showToast(data.error);
+        return;
+      }
+      const verifiedCode = data?.voucherCode || gift.voucherCode;
+      setPendingVoucherCode(verifiedCode);
+      setClaimed(true);
+      showToast(t(`Đã áp dụng mã ưu đãi ${verifiedCode} vào giỏ hàng!`, `Voucher ${verifiedCode} applied to checkout!`));
+    } catch {
+      showToast(t('Không thể xác thực mã ưu đãi lúc này.', 'Could not verify voucher right now.'));
     }
   };
 
-  const themeClasses =
-    gift?.cardTheme === 'emerald'
-      ? {
-          bg: 'bg-[#003D25] text-[#F8F5EF] border-[#C6A667]/45',
-          accent: 'text-[#C6A667]',
-          sub: 'text-white/75',
-        }
-      : gift?.cardTheme === 'cream'
-      ? {
-          bg: 'bg-[#FBF8F1] text-[#202020] border-[#C6A667]/60',
-          accent: 'text-[#00552B]',
-          sub: 'text-[#202020]/70',
-        }
-      : {
-          bg: 'bg-gradient-to-br from-[#121A16] via-[#0B1410] to-[#1A160D] text-[#F8F5EF] border-[#C6A667]/60',
-          accent: 'text-[#D8BA7D]',
-          sub: 'text-white/75',
-        };
+  const handleAddSingleProduct = (p: GiftProductItem) => {
+    const varIdx = selectedVariantBySlug[p.slug] || 0;
+    const v = p.variants?.[varIdx];
+    addToCart({
+      productId: p.id,
+      slug: p.slug,
+      sku: p.sku,
+      nameVi: p.name_vi,
+      nameEn: p.name_en,
+      variantLabel: v?.label_vi || v?.label || '250g',
+      unitPriceVnd: Number(v?.priceVnd || v?.price_vnd || p.price_vnd),
+      unitPriceUsd: Number(v?.priceUsd || v?.price_usd || p.price_usd),
+      quantity: 1,
+      imageKey: p.image_key,
+    });
+    postEvent('gift_add_to_cart', { meta: { slug: p.slug } });
+    showToast(t(`Đã thêm ${p.name_vi} vào giỏ hàng!`, `Added ${p.name_en} to cart!`));
+  };
+
+  const handleSaveKeepsake = async () => {
+    if (!gift) return;
+    setSavingKeepsake(true);
+    try {
+      const displaySender =
+        gift.senderIdentityMode === 'reveal_after_open' && gift.revealSenderName
+          ? gift.revealSenderName
+          : gift.senderName;
+      const dataUrl = await renderGiftCardImage({
+        mode: 'keepsake',
+        ratio: '4:5',
+        format: 'png',
+        template: activeTemplate,
+        occasionCode: gift.occasionCode,
+        personalityId: gift.personalityId,
+        sealFinish: gift.sealFinish,
+        senderName: displaySender,
+        recipientName: gift.recipientName,
+        cardTitle: gift.cardTitle,
+        message: gift.message,
+        signature: gift.signature,
+        lang,
+      });
+      if (dataUrl) triggerFileDownload(dataUrl, `roar-keepsake-${gift.giftId}.png`);
+    } finally {
+      setSavingKeepsake(false);
+    }
+  };
+
+  const handleSubmitReport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!gift) return;
+    await apiFetch(`/api/gift/cards/${encodeURIComponent(gift.giftId)}/report`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reason: reportReason }),
+    }).catch(() => {});
+    setReportSubmitted(true);
+  };
+
+  const displaySenderAfterOpen =
+    gift?.senderIdentityMode === 'reveal_after_open' && gift?.revealSenderName
+      ? gift.revealSenderName
+      : gift?.senderName || '';
 
   return (
-    <div className="min-h-screen bg-[#0B120F] text-[#F8F5EF] py-10 sm:py-16 px-4 flex flex-col items-center justify-center relative overflow-hidden">
-      {/* Ambient subtle radial glow */}
+    <div className="min-h-screen bg-[#0B120F] text-[#F8F5EF] py-5 sm:py-8 px-4 flex flex-col items-center justify-center relative overflow-hidden">
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 opacity-35"
         style={{
           background:
-            'radial-gradient(circle at 50% 25%, rgba(198,166,103,0.22), transparent 55%), radial-gradient(circle at 80% 80%, rgba(0,85,43,0.32), transparent 50%)',
+            'radial-gradient(circle at 50% 20%, rgba(198,166,103,0.22), transparent 55%), radial-gradient(circle at 80% 82%, rgba(0,85,43,0.34), transparent 52%)',
         }}
       />
 
-      <div className="relative z-10 w-full max-w-2xl">
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-6">
-          <p className="text-[11px] font-mono uppercase tracking-[0.25em] text-[#C6A667]">
-            ROAR COFFEE · {t('THIỆP MỞ QUÀ SÁP VÀNG', 'BESPOKE WAX-SEAL GIFT')}
-          </p>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setCreatedShareUrl('');
-                setCreatorOpen(true);
-              }}
-              className="flex items-center gap-1.5 text-xs font-semibold bg-[#C6A667]/15 hover:bg-[#C6A667]/25 text-[#E6CC93] border border-[#C6A667]/40 px-3 py-1.5 rounded-lg cursor-pointer transition"
+      <div className="relative z-10 w-full max-w-xl space-y-4">
+        {/* Top Utility Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Link to={localePath('/gift')} className="inline-flex items-center gap-2 hover:opacity-90">
+            <AdaptiveLogo variant="horizontal" surface="dark" darkTone="gold" size="2xs" />
+            <span className="text-[10px] font-mono uppercase tracking-[0.2em] text-[#C6A667]">
+              · ROAR GIFT
+            </span>
+          </Link>
+          <div className="flex items-center gap-1.5">
+            <Link
+              to={localePath('/gift/studio')}
+              className="inline-flex items-center gap-1 text-[11px] font-semibold bg-[#C6A667]/15 hover:bg-[#C6A667]/25 text-[#E6CC93] border border-[#C6A667]/40 px-2.5 py-1 rounded-lg transition"
             >
-              <Plus className="w-3.5 h-3.5" />
-              <span>{t('Tạo thiệp gửi bạn bè', 'Create Gift Card')}</span>
-            </button>
+              <Plus className="w-3 h-3" />
+              <span>{t('Tạo thiệp', 'Create')}</span>
+            </Link>
             <button
               type="button"
               onClick={() => setSoundEnabled((s) => !s)}
-              className="flex items-center gap-1.5 text-xs text-white/75 hover:text-[#C6A667] border border-white/15 px-3 py-1.5 rounded-lg cursor-pointer"
+              className="inline-flex items-center gap-1 text-xs text-white/75 hover:text-[#C6A667] border border-white/15 px-2 py-1 rounded-lg cursor-pointer"
+              aria-label="Toggle chime sound"
             >
               {soundEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
-              <span className="hidden sm:inline">
-                {soundEnabled ? t('Âm thanh: Bật', 'Chime: On') : t('Âm thanh: Tắt', 'Chime: Off')}
-              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setReducedMotion((m) => !m)}
+              className="text-[10px] text-white/65 hover:text-[#C6A667] border border-white/15 px-2 py-1 rounded-lg cursor-pointer"
+            >
+              {reducedMotion ? t('Hiệu ứng: Nhẹ', 'Motion: Low') : t('Hiệu ứng: Bật', 'Motion: Full')}
             </button>
           </div>
         </div>
 
         {loading ? (
-          <div className="bg-white/5 border border-white/10 rounded-2xl p-12 text-center text-sm text-white/70">
-            {t('Đang chuẩn bị phong thư sáp vàng...', 'Preparing your wax-sealed gift envelope...')}
+          <div className="bg-white/5 border border-white/10 rounded-xl p-8 text-center text-xs text-white/70">
+            {t('Đang chuẩn bị phong thư sáp vàng...', 'Preparing your wax-sealed envelope...')}
           </div>
         ) : errorMsg || !gift ? (
-          <div className="bg-white/5 border border-white/10 rounded-2xl p-10 text-center space-y-4">
-            <Gift className="w-10 h-10 text-[#C6A667] mx-auto" />
-            <p className="text-base font-medium text-white">{errorMsg}</p>
-            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+          <div className="bg-white/5 border border-white/10 rounded-xl p-6 text-center space-y-3">
+            <Gift className="w-8 h-8 text-[#C6A667] mx-auto" />
+            <p className="text-sm font-medium text-white">{errorMsg}</p>
+            <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
               <Link
                 to={localePath('/gift/roar-reserve-gift-demo')}
-                className="inline-block px-5 py-2.5 rounded-xl bg-[#C6A667] text-[#0E1512] text-sm font-semibold"
+                className="px-4 py-2 rounded-lg bg-[#C6A667] text-[#0E1512] text-xs font-semibold"
               >
-                {t('Mở thiệp sáp vàng mẫu', 'Open Sample Wax-Seal Card')}
+                {t('Mở thiệp mẫu', 'Open Sample Card')}
               </Link>
-              <button
-                type="button"
-                onClick={() => setCreatorOpen(true)}
-                className="px-5 py-2.5 rounded-xl border border-[#C6A667]/50 text-[#E6CC93] text-sm font-semibold cursor-pointer"
+              <Link
+                to={localePath('/gift/studio')}
+                className="px-4 py-2 rounded-lg border border-[#C6A667]/50 text-[#E6CC93] text-xs font-semibold"
               >
-                {t('Tự tạo thiệp mới', 'Create Your Own Card')}
-              </button>
+                {t('Tạo thiệp mới', 'Create Your Own Card')}
+              </Link>
             </div>
           </div>
+        ) : gift.isExpired ? (
+          /* EXPIRED CARD GATE */
+          <div className="rounded-xl border border-[#C6A667]/45 bg-[#0E1D15] p-6 sm:p-8 text-center space-y-3.5">
+            <Clock className="w-8 h-8 text-[#C6A667] mx-auto" />
+            <h1 className="text-xl font-serif font-bold">
+              {t('Tấm thiệp riêng tư này đã hết thời hạn mở', 'This Private Gift Card Has Expired')}
+            </h1>
+            <p className="text-xs sm:text-sm text-white/75 max-w-md mx-auto">
+              {t(
+                'Người gửi đã thiết lập thời hạn tự động khóa cho tấm thiệp này để bảo vệ sự riêng tư.',
+                'The sender configured an automatic expiry window on this private envelope.'
+              )}
+            </p>
+            <Link to={localePath('/gift/studio')} className="inline-block px-4 py-2 rounded-lg bg-[#C6A667] text-[#0E1512] text-xs font-bold">
+              {t('Tạo tấm thiệp mới của bạn', 'Create Your Own Card')}
+            </Link>
+          </div>
+        ) : gift.isMaxViewsReached ? (
+          /* MAX VIEWS / BURN-AFTER-READ GATE */
+          <div className="rounded-xl border border-[#C6A667]/45 bg-[#0E1D15] p-6 sm:p-8 text-center space-y-3.5">
+            <Lock className="w-8 h-8 text-[#C6A667] mx-auto" />
+            <h1 className="text-xl font-serif font-bold">
+              {t('Tấm thiệp riêng tư đã đạt giới hạn lượt mở', 'View Limit Reached for This Private Card')}
+            </h1>
+            <p className="text-xs sm:text-sm text-white/75 max-w-md mx-auto">
+              {t(
+                `Thiệp dành cho ${gift.recipientName} đã đạt giới hạn tối đa ${gift.maxViews || 1} lượt mở do người gửi thiết lập.`,
+                `This envelope for ${gift.recipientName} reached the sender's maximum limit of ${gift.maxViews || 1} views.`
+              )}
+            </p>
+            <Link to={localePath('/gift/studio')} className="inline-block px-4 py-2 rounded-lg bg-[#C6A667] text-[#0E1512] text-xs font-bold">
+              {t('Tạo tấm thiệp riêng tư khác', 'Craft a New Card')}
+            </Link>
+          </div>
+        ) : gift.isTimeLocked && gift.openAt ? (
+          /* TIME-LOCKED GATE WITH LIVE COUNTDOWN */
+          <div className="rounded-xl border border-[#C6A667]/45 bg-[#0E1D15] p-6 sm:p-8 text-center space-y-4">
+            <Clock className="w-8 h-8 text-[#C6A667] mx-auto" />
+            <h1 className="text-xl font-serif font-bold">
+              {t('Tấm thiệp hẹn giờ mở đặc biệt', 'A Time-Locked Wax-Seal Card')}
+            </h1>
+            <p className="text-xs sm:text-sm text-white/75 max-w-md mx-auto">
+              {t(
+                `Người gửi đã niêm phong tấm thiệp dành riêng cho ${gift.recipientName}. Phong thư sẽ tự động sẵn sàng sau:`,
+                `This envelope for ${gift.recipientName} will unlock automatically in:`
+              )}
+            </p>
+            <div className="grid grid-cols-4 gap-2 max-w-sm mx-auto">
+              {[
+                { val: countdownParts.days, label: t('Ngày', 'Days') },
+                { val: countdownParts.hours, label: t('Giờ', 'Hours') },
+                { val: countdownParts.minutes, label: t('Phút', 'Min') },
+                { val: countdownParts.seconds, label: t('Giây', 'Sec') },
+              ].map((u) => (
+                <div key={u.label} className="rounded-xl border border-[#C6A667]/35 bg-black/35 py-2.5 px-2">
+                  <p className="text-xl sm:text-2xl font-mono font-bold text-[#E6CC93] tabular-nums">
+                    {String(u.val).padStart(2, '0')}
+                  </p>
+                  <p className="text-[10px] text-white/65 mt-0.5">{u.label}</p>
+                </div>
+              ))}
+            </div>
+            <p className="text-xs font-mono text-white/70 tabular-nums">
+              {t('Thời điểm mở:', 'Unlocks at:')}{' '}
+              {new Date(gift.openAt).toLocaleString(lang === 'en' ? 'en-US' : 'vi-VN')}
+            </p>
+            <Link to={localePath('/gift')} className="inline-block text-xs text-[#C6A667] hover:underline pt-1">
+              {t('Khám phá hệ sinh thái ROAR Gift →', 'Explore ROAR Gift Ecosystem →')}
+            </Link>
+          </div>
+        ) : gift.isPinLocked ? (
+          /* PIN LOCK GATE */
+          <div className="rounded-xl border border-[#C6A667]/45 bg-[#0E1D15] p-6 sm:p-8 text-center space-y-3.5">
+            <Lock className="w-8 h-8 text-[#C6A667] mx-auto" />
+            <h1 className="text-xl font-serif font-bold">
+              {t('Thiệp riêng tư bảo vệ bằng mã PIN', 'Private PIN-Protected Card')}
+            </h1>
+            <p className="text-xs sm:text-sm text-white/75">
+              {t(`Nhập mã PIN từ người gửi để mở phong thư dành cho ${gift.recipientName}.`, `Enter the sender's PIN to unseal this card for ${gift.recipientName}.`)}
+            </p>
+            {gift.pinHint && (
+              <p className="text-xs text-[#E6CC93] bg-[#C6A667]/12 border border-[#C6A667]/30 rounded-lg px-3 py-1.5 max-w-xs mx-auto">
+                {t('Gợi ý mã PIN:', 'PIN Hint:')} {gift.pinHint}
+              </p>
+            )}
+            <form onSubmit={handleVerifyPin} className="max-w-xs mx-auto space-y-2.5">
+              <input
+                type="password"
+                inputMode="numeric"
+                value={pinInput}
+                onChange={(e) => setPinInput(e.target.value.replace(/[^0-9]/g, ''))}
+                placeholder={t('Nhập mã PIN (4–8 số)', 'Enter PIN (4–8 digits)')}
+                className="w-full text-center tracking-[0.35em] font-mono text-base px-3.5 py-2.5 rounded-lg bg-black/40 border border-[#C6A667]/45 text-white focus:border-[#C6A667] outline-none"
+              />
+              {pinError && <p className="text-xs text-red-300">{pinError}</p>}
+              <button
+                type="submit"
+                disabled={verifyingPin || pinInput.length < 4}
+                className="w-full py-2.5 rounded-lg bg-[#C6A667] hover:bg-[#b59454] text-[#0E1512] font-bold text-xs cursor-pointer disabled:opacity-50"
+              >
+                {verifyingPin ? t('Đang xác thực...', 'Verifying...') : t('Mở khóa phong thư', 'Unlock Envelope')}
+              </button>
+            </form>
+          </div>
         ) : stage !== 'opened' ? (
-          /* STAGE 1: WAX-SEALED ENVELOPE */
-          <div className="relative rounded-2xl border border-[#C6A667]/45 bg-gradient-to-b from-[#0E241A] to-[#08150F] p-8 sm:p-12 shadow-2xl text-center overflow-hidden">
-            {/* Decorative diagonal envelope fold lines */}
+          /* SCENE 01 & 02: THE ARRIVAL + THE GOLDEN SEAL */
+          <div
+            className="relative rounded-2xl border p-6 sm:p-8 shadow-2xl text-center overflow-hidden"
+            style={{
+              background: activeTemplate.envelope_bg_css,
+              borderColor: activeTemplate.border_color,
+              color: activeTemplate.text_color,
+            }}
+          >
             <svg
               aria-hidden="true"
               viewBox="0 0 600 320"
@@ -559,324 +821,469 @@ export const GiftUnboxingPage: React.FC = () => {
               }`}
               preserveAspectRatio="none"
             >
-              <path d="M0,0 L300,175 L600,0" fill="none" stroke="#C6A667" strokeWidth="1.2" />
-              <path d="M0,320 L220,165 M600,320 L380,165" fill="none" stroke="#C6A667" strokeWidth="0.9" strokeOpacity="0.6" />
+              <path d="M0,0 L300,175 L600,0" fill="none" stroke={activeTemplate.accent_color} strokeWidth="1.2" />
+              <path d="M0,320 L220,165 M600,320 L380,165" fill="none" stroke={activeTemplate.accent_color} strokeWidth="0.9" strokeOpacity="0.6" />
             </svg>
 
-            <div className="relative z-10 space-y-6">
+            {/* Subtle Golden Dust on Breaking */}
+            {stage === 'breaking' && !reducedMotion && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0"
+                style={{
+                  background: 'radial-gradient(circle at 50% 54%, rgba(242,210,133,0.45), transparent 60%)',
+                }}
+              />
+            )}
+
+            <div className="relative z-10 space-y-4">
               <div>
-                <p className="text-xs font-mono uppercase tracking-[0.22em] text-[#C6A667]">
-                  {t('Bạn vừa nhận được một hộp quà từ', 'You have received a private coffee gift from')}
+                <p className="text-[11px] font-mono uppercase tracking-[0.22em]" style={{ color: activeTemplate.accent_color }}>
+                  {gift.customOccasion || (lang === 'en' ? activeOccasion.name_en : activeOccasion.name_vi)}
                 </p>
-                <p className="mt-2 text-2xl sm:text-3xl font-serif font-semibold text-white">{gift.senderName}</p>
-                <p className="mt-2 text-sm text-white/70">
-                  {t('Gửi riêng đến', 'Exclusively addressed to')}{' '}
-                  <span className="text-[#E6CC93] font-semibold">{gift.recipientName}</span>
+                <p className="mt-1.5 text-xs sm:text-sm" style={{ color: activeTemplate.subtext_color }}>
+                  {gift.senderIdentityMode === 'anonymous'
+                    ? t('Bạn vừa nhận được một tấm thiệp bí mật.', 'A secret message is waiting for you.')
+                    : gift.senderIdentityMode === 'reveal_after_open'
+                      ? t('Một người quen đã niêm phong lời chúc đặc biệt cho bạn.', 'A special message is waiting for you.')
+                      : t('Bạn vừa nhận được một tấm thiệp từ', 'You have received a special card from')}
+                </p>
+                {gift.senderIdentityMode === 'visible' && (
+                  <h1 className="mt-1 text-xl sm:text-2xl font-serif font-bold">{gift.senderName}</h1>
+                )}
+                {gift.senderIdentityMode !== 'visible' && gift.senderHint && (
+                  <p className="mt-1.5 text-xs italic opacity-85" style={{ color: activeTemplate.accent_color }}>
+                    {t('Gợi ý người gửi:', 'Sender clue:')} “{gift.senderHint}”
+                  </p>
+                )}
+                <p className="mt-1 text-xs sm:text-sm" style={{ color: activeTemplate.subtext_color }}>
+                  {t('Gửi riêng đến', 'Addressed to')}{' '}
+                  <strong style={{ color: activeTemplate.accent_color }}>{gift.recipientName}</strong>
                 </p>
               </div>
 
-              {/* Interactive Wax Seal */}
-              <div className="py-4 flex justify-center">
-                <button
-                  type="button"
+              <div className="py-2 flex justify-center">
+                <WaxSealBadge
+                  sealCode={gift.sealCode}
+                  finish={gift.sealFinish}
+                  monogram={gift.sealMonogram}
+                  effect3d={gift.sealEffect3d !== false}
+                  size="lg"
+                  interactive
+                  breaking={stage === 'breaking'}
+                  label={t('Chạm để mở', 'Tap to Unseal')}
                   onClick={handleBreakSeal}
-                  className={`group relative w-28 h-28 rounded-full flex flex-col items-center justify-center transition-all duration-500 cursor-pointer ${
-                    stage === 'breaking' ? 'scale-125 opacity-0 rotate-12' : 'hover:scale-105'
-                  }`}
-                  style={{
-                    background: 'radial-gradient(circle at 35% 30%, #E7C986, #B68F44 65%, #7A5A1E 100%)',
-                    boxShadow: '0 0 0 6px rgba(198,166,103,0.18), 0 14px 36px rgba(0,0,0,0.55)',
-                  }}
-                >
-                  <span className="font-serif text-lg font-bold tracking-[0.18em] text-[#1A1408]">ROAR</span>
-                  <span className="text-[9px] font-mono uppercase tracking-widest text-[#1A1408]/80 mt-0.5">
-                    {t('Chạm để mở', 'Tap to open')}
-                  </span>
-                </button>
+                />
               </div>
 
-              <p className="text-xs text-white/60">
+              <p className="text-[11px] max-w-sm mx-auto" style={{ color: activeTemplate.subtext_color }}>
                 {t(
-                  'Chạm vào con dấu sáp vàng để bóc thiệp chúc mừng & nhận đặc quyền cà phê đặc sản.',
-                  'Tap the embossed gold wax seal to unveil your greeting card & claim your specialty coffee gift.'
+                  'Chạm vào con dấu sáp để bóc phong thư và khám phá tâm ý cùng hương vị ROAR Coffee.',
+                  'Tap the embossed wax seal to unseal your personal message.'
                 )}
               </p>
             </div>
           </div>
         ) : (
-          /* STAGE 2: REVEALED LUXURY CARD & GIFT BOX */
-          <div className="space-y-6 animate-fadeIn">
-            <div className={`rounded-2xl border p-7 sm:p-10 shadow-2xl ${themeClasses.bg}`}>
-              <div className="flex items-center justify-between border-b border-current/15 pb-4">
-                <span className={`text-[11px] font-mono uppercase tracking-[0.22em] ${themeClasses.accent}`}>
-                  {lang === 'vi' ? gift.giftSummaryVi : gift.giftSummaryEn}
-                </span>
-                <Sparkles className={`w-4 h-4 ${themeClasses.accent}`} />
+          /* SCENES 03 → 06: MESSAGE + GOLDEN SURPRISE + DISCOVER COFFEE + PASS THE WARMTH */
+          <div className="space-y-4">
+            {/* SCENE 03 – THE PERSONAL MESSAGE */}
+            <div
+              className={`rounded-2xl border p-5 sm:p-6 shadow-2xl space-y-4 ${activeTemplate.font_class}`}
+              style={{
+                background: activeTemplate.bg_css,
+                borderColor: activeTemplate.border_color,
+                color: activeTemplate.text_color,
+              }}
+            >
+              <div className="flex items-center justify-between gap-3 border-b border-current/15 pb-3">
+                <div className="space-y-0.5">
+                  <p className="text-[11px] font-mono uppercase tracking-[0.2em]" style={{ color: activeTemplate.accent_color }}>
+                    {gift.customOccasion || (lang === 'en' ? activeOccasion.name_en : activeOccasion.name_vi)}
+                  </p>
+                  {gift.cardTitle && <h1 className="text-lg sm:text-xl font-bold">{gift.cardTitle}</h1>}
+                </div>
+                <WaxSealBadge
+                  sealCode={gift.sealCode}
+                  finish={gift.sealFinish}
+                  monogram={gift.sealMonogram}
+                  effect3d={gift.sealEffect3d !== false}
+                  size="sm"
+                />
               </div>
 
-              <div className="mt-6 space-y-4">
-                <p className={`text-sm font-mono uppercase tracking-wider ${themeClasses.sub}`}>
+              {/* Chosen ROAR Personality Crest */}
+              {activePersonality && (
+                <div className="flex items-center gap-3 p-2.5 rounded-xl bg-black/20 border border-current/15">
+                  <div className="w-12 h-12 rounded-lg overflow-hidden shrink-0 border border-white/15">
+                    <MediaImage imageKey={activePersonality.image_key} alt={activePersonality.title_en} className="w-full h-full object-cover scale-110" />
+                  </div>
+                  <div className="min-w-0 space-y-0.5">
+                    <p className="text-[10px] font-mono uppercase tracking-widest" style={{ color: activeTemplate.accent_color }}>
+                      {t('Cá tính ROAR dành tặng bạn', 'Chosen ROAR Personality')} · {activePersonality.id}
+                    </p>
+                    <p className="text-xs sm:text-sm font-bold truncate">
+                      {lang === 'en' ? `${activePersonality.title_en} (${activePersonality.name_vi})` : `${activePersonality.name_vi} — ${activePersonality.title_en}`}
+                    </p>
+                    <p className="text-[11px] opacity-80 line-clamp-2">
+                      {lang === 'en' ? activePersonality.spirit_en : activePersonality.spirit_vi}
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              <div className="space-y-2.5">
+                <p className="text-xs font-mono uppercase tracking-wider" style={{ color: activeTemplate.subtext_color }}>
                   {t('Thân gửi', 'Dear')} {gift.recipientName},
                 </p>
-                <blockquote className="text-lg sm:text-2xl font-serif leading-relaxed whitespace-pre-line">
+                <blockquote className="text-base sm:text-xl leading-relaxed whitespace-pre-line">
                   “{gift.message}”
                 </blockquote>
-                <p className={`pt-2 text-sm font-medium ${themeClasses.accent}`}>
-                  — {gift.senderName}
-                </p>
+
+                {gift.attachmentImageUrl && (
+                  <div className="rounded-xl overflow-hidden border border-current/15 max-h-64">
+                    <img src={gift.attachmentImageUrl} alt="Gift attachment" className="w-full h-full object-cover" />
+                  </div>
+                )}
+
+                {gift.attachmentAudioUrl && (
+                  <div className="p-2.5 rounded-xl bg-black/20 border border-current/15 space-y-1">
+                    <p className="text-xs font-medium" style={{ color: activeTemplate.accent_color }}>
+                      {t('Lời chúc ghi âm từ người gửi', 'Voice greeting from sender')}
+                    </p>
+                    <audio controls src={gift.attachmentAudioUrl} className="w-full h-8" />
+                  </div>
+                )}
+
+                {gift.attachmentVideoUrl && (
+                  videoEmbedUrl ? (
+                    <div className="rounded-xl overflow-hidden border border-current/15 bg-black/40 aspect-video">
+                      <iframe
+                        src={videoEmbedUrl}
+                        title={t('Video lời chúc đính kèm', 'Attached video greeting')}
+                        className="w-full h-full"
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                        allowFullScreen
+                        referrerPolicy="strict-origin-when-cross-origin"
+                      />
+                    </div>
+                  ) : (
+                    <a
+                      href={gift.attachmentVideoUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-2 text-xs font-semibold underline"
+                      style={{ color: activeTemplate.accent_color }}
+                    >
+                      <span>{t('Xem video lời chúc đính kèm →', 'Watch attached video greeting →')}</span>
+                    </a>
+                  )
+                )}
+
+                {/* Secret Sender Reveal (reveal_after_open) or Signature */}
+                {gift.senderIdentityMode === 'reveal_after_open' && gift.revealSenderName && !senderRevealed ? (
+                  <div className="pt-2 space-y-1.5">
+                    {gift.senderHint && (
+                      <p className="text-xs italic opacity-75">
+                        {t('Gợi ý:', 'Clue:')} “{gift.senderHint}”
+                      </p>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSenderRevealed(true);
+                        if (soundEnabled) playGiftUnsealChime('chime_warm');
+                        postEvent('gift_sender_revealed');
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-current/35 bg-black/20 hover:bg-black/30 text-xs font-semibold cursor-pointer"
+                      style={{ color: activeTemplate.accent_color }}
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>{t('Chạm để tiết lộ danh tính người gửi', 'Tap to Reveal Secret Sender')}</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="pt-1 space-y-0.5">
+                    <p className="text-sm font-semibold" style={{ color: activeTemplate.accent_color }}>
+                      {gift.signature ? `${gift.signature} ` : '— '}
+                      {displaySenderAfterOpen}
+                    </p>
+                    {gift.senderIdentityMode === 'anonymous' && gift.senderHint && (
+                      <p className="text-[11px] italic opacity-70">
+                        {t('Gợi ý người gửi bí mật:', 'Secret sender clue:')} “{gift.senderHint}”
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
 
-              {/* Interactive Gold-Foil Scratch Voucher Box */}
-              <div className="mt-8 pt-6 border-t border-current/15 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-                <div className="flex-1 min-w-0">
-                  <ScratchVoucherCard
-                    voucherCode={gift.voucherCode}
-                    soundEnabled={soundEnabled}
-                    copied={copiedVoucher}
-                    onCopy={handleCopyVoucher}
-                    onRevealed={() => {
-                      setPendingVoucherCode(gift.voucherCode || 'ROARCOMBO12');
-                      showToast(
-                        t(
-                          `Chúc mừng! Đã mở khóa mã quà tặng ${gift.voucherCode}`,
-                          `Congrats! Unlocked gift code ${gift.voucherCode}`
-                        )
-                      );
-                    }}
-                  />
+              {/* Secret Message Reveal */}
+              {gift.secretMessage && (
+                <div className="p-3 rounded-xl bg-black/20 border border-current/20 space-y-1.5">
+                  {!secretRevealed ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSecretRevealed(true);
+                        if (soundEnabled) playGiftUnsealChime('chime_warm');
+                        postEvent('gift_secret_revealed');
+                      }}
+                      className="text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                      style={{ color: activeTemplate.accent_color }}
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>{t('Chạm để mở Thông Điệp Bí Mật dành riêng cho bạn', 'Tap to reveal your Secret Message')}</span>
+                    </button>
+                  ) : (
+                    <>
+                      <p className="text-[11px] font-mono uppercase tracking-wider" style={{ color: activeTemplate.accent_color }}>
+                        {t('Thông điệp bí mật', 'Secret Message')}
+                      </p>
+                      <p className="text-sm leading-relaxed">{gift.secretMessage}</p>
+                    </>
+                  )}
                 </div>
+              )}
 
-                <div className="flex flex-wrap gap-2.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => handleClaimGift(gift.products.length > 0)}
-                    className="px-5 py-3 rounded-xl bg-[#C6A667] hover:bg-[#b59454] text-[#0E1512] font-semibold text-sm flex items-center gap-2 transition cursor-pointer whitespace-nowrap"
-                  >
-                    <ShoppingBag className="w-4 h-4" />
-                    {claimed
-                      ? t('Đã áp dụng mã · Thêm giỏ hàng', 'Voucher Applied · Add Set to Cart')
-                      : t('Nhận quà & Áp dụng mã ưu đãi', 'Claim Gift & Apply Voucher')}
-                  </button>
-                </div>
+              {/* Save Your Message CTA */}
+              <div className="pt-2.5 border-t border-current/15 flex flex-wrap items-center justify-between gap-2.5">
+                <button
+                  type="button"
+                  disabled={savingKeepsake}
+                  onClick={handleSaveKeepsake}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-current/25 hover:border-current/60 text-xs font-semibold cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>{savingKeepsake ? t('Đang xuất ảnh...', 'Saving...') : t('Lưu lời chúc (PNG)', 'Save Your Message')}</span>
+                </button>
+                <span className="text-[11px] font-mono opacity-60">
+                  ROAR COFFEE® · {t('Khơi bản lĩnh. Đậm chất riêng.', 'Igniting Courage. Defining Character.')}
+                </span>
               </div>
+
+              {/* SCENE 04 – THE GOLDEN SURPRISE (Only when card has a real voucher!) */}
+              {gift.voucherCode && (
+                <div className="pt-3.5 border-t border-current/15 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                  <div className="flex-1 min-w-0">
+                    <ScratchGoldFoilCard
+                      voucherCode={gift.voucherCode}
+                      voucherTitle={lang === 'en' ? gift.voucherMeta?.titleEn : gift.voucherMeta?.titleVi}
+                      isValid={gift.voucherMeta ? gift.voucherMeta.isValid : true}
+                      invalidReason={gift.voucherMeta?.reason}
+                      soundEnabled={soundEnabled}
+                      reducedMotion={reducedMotion}
+                      copied={copiedVoucher}
+                      onCopy={() => {
+                        navigator.clipboard?.writeText(gift.voucherCode || '').catch(() => {});
+                        setCopiedVoucher(true);
+                        setTimeout(() => setCopiedVoucher(false), 1800);
+                      }}
+                      onRevealed={() => {
+                        postEvent('gift_scratch_completed');
+                        postEvent('gift_reward_revealed');
+                      }}
+                    />
+                  </div>
+                  {(gift.voucherMeta ? gift.voucherMeta.isValid : true) && (
+                    <button
+                      type="button"
+                      onClick={handleClaimVoucher}
+                      className="px-4 py-2.5 rounded-xl bg-[#C6A667] hover:bg-[#b59454] text-[#0E1512] font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <Gift className="w-3.5 h-3.5" />
+                      <span>{claimed ? t('Đã áp dụng mã ưu đãi', 'Voucher Applied') : t('Áp dụng mã ưu đãi', 'Apply Voucher')}</span>
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
 
-            {/* Included Coffee Set */}
+            {/* SCENE 05 – DISCOVER YOUR COFFEE (Honest CMS Product Recommendations) */}
             {gift.products.length > 0 && (
-              <div className="bg-white/5 border border-white/12 rounded-2xl p-6 space-y-4">
-                <p className="text-xs font-mono uppercase tracking-widest text-[#C6A667]">
-                  {t('Tuyển phẩm cà phê trong hộp quà', 'Curated Coffee Inside This Gift')}
-                </p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {gift.products.map((p) => (
-                    <Link
-                      key={p.slug}
-                      to={localePath(`/product/${p.slug}`)}
-                      className="flex items-center gap-3.5 p-3 rounded-xl bg-white/5 border border-white/10 hover:border-[#C6A667]/50 transition"
-                    >
-                      <div className="w-16 h-16 rounded-lg overflow-hidden bg-black/30 shrink-0">
-                        <MediaImage imageKey={p.image_key} alt={p.name_vi} className="w-full h-full object-cover" />
+              <div className="bg-white/5 border border-white/12 rounded-2xl p-4 sm:p-5 space-y-3">
+                <div className="space-y-0.5">
+                  <p className="text-[11px] font-mono uppercase tracking-widest text-[#C6A667]">
+                    {t('Gợi ý cà phê từ người gửi · ROAR Product CMS', 'Coffee Recommendations Selected for You')}
+                  </p>
+                  <p className="text-xs text-white/65">
+                    {t(
+                      'Các dòng cà phê gợi ý phù hợp với lời chúc này (giá và tồn kho cập nhật trực tiếp từ cửa hàng ROAR).',
+                      'Suggested ROAR roasts curated with this note (live storefront pricing & availability).'
+                    )}
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {gift.products.map((p) => {
+                    const varIdx = selectedVariantBySlug[p.slug] || 0;
+                    const activeVar = p.variants?.[varIdx];
+                    const priceVnd = Number(activeVar?.priceVnd || activeVar?.price_vnd || p.price_vnd);
+                    const priceUsd = Number(activeVar?.priceUsd || activeVar?.price_usd || p.price_usd);
+                    return (
+                      <div
+                        key={p.slug}
+                        className="p-3 rounded-xl bg-white/5 border border-white/10 space-y-2.5 flex flex-col justify-between"
+                      >
+                        <Link
+                          to={localePath(`/product/${p.slug}`)}
+                          onClick={() => postEvent('gift_product_clicked', { meta: { slug: p.slug } })}
+                          className="flex items-center gap-2.5 group"
+                        >
+                          <div className="w-14 h-14 rounded-lg overflow-hidden bg-black/30 shrink-0">
+                            <MediaImage imageKey={p.image_key} alt={p.name_vi} className="w-full h-full object-cover" />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-xs sm:text-sm font-semibold text-white group-hover:text-[#C6A667] truncate">
+                              {lang === 'en' ? p.name_en : p.name_vi}
+                            </p>
+                            <p className="text-[11px] text-white/60 truncate mt-0.5">
+                              {lang === 'en' ? p.subtitle_en : p.subtitle_vi}
+                            </p>
+                            <p className="text-xs font-mono font-semibold text-[#C6A667] mt-0.5 tabular-nums">
+                              {formatPrice(priceVnd, priceUsd)}
+                            </p>
+                          </div>
+                        </Link>
+
+                        {p.variants && p.variants.length > 1 && (
+                          <div className="flex flex-wrap gap-1">
+                            {p.variants.slice(0, 3).map((v, idx) => (
+                              <button
+                                key={idx}
+                                type="button"
+                                onClick={() => setSelectedVariantBySlug((prev) => ({ ...prev, [p.slug]: idx }))}
+                                className={`px-2 py-0.5 rounded text-[10px] cursor-pointer ${
+                                  varIdx === idx ? 'bg-[#C6A667] text-[#0E1512] font-semibold' : 'bg-white/10 text-white/75'
+                                }`}
+                              >
+                                {v.label_vi || v.label || `Option ${idx + 1}`}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => handleAddSingleProduct(p)}
+                          className="w-full py-1.5 rounded-lg bg-[#00552B] hover:bg-[#006936] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <ShoppingBag className="w-3.5 h-3.5" />
+                          <span>{t('Thêm vào giỏ hàng', 'Add to Cart')}</span>
+                        </button>
                       </div>
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-white truncate">
-                          {lang === 'vi' ? p.name_vi : p.name_en}
-                        </p>
-                        <p className="text-xs text-white/65 truncate mt-0.5">
-                          {lang === 'vi' ? p.subtitle_vi : p.subtitle_en}
-                        </p>
-                        <p className="text-xs font-mono font-semibold text-[#C6A667] mt-1 tabular-nums">
-                          {formatPrice(p.price_vnd, p.price_usd)}
-                        </p>
-                      </div>
-                    </Link>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             )}
 
-            <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-white/65">
-              <Link to={localePath('/checkout')} className="text-[#C6A667] hover:underline font-medium">
-                {t('Đi tới thanh toán với mã quà tặng →', 'Proceed to checkout with gift voucher →')}
-              </Link>
-              <button
-                type="button"
-                onClick={() => {
-                  setCreatedShareUrl('');
-                  setCreatorOpen(true);
-                }}
-                className="text-white/80 hover:text-[#C6A667] transition cursor-pointer font-medium"
-              >
-                {t('Tự tạo thiệp mở quà sáp vàng gửi bạn bè →', 'Create your own wax-seal gift card →')}
-              </button>
+            {/* SCENE 06 – PASS THE WARMTH FORWARD (Organic Viral Loop — Never Forced!) */}
+            <div className="rounded-2xl border border-[#C6A667]/30 bg-gradient-to-br from-[#0F241A] to-[#0B1410] p-4 sm:p-5 space-y-3">
+              <div className="space-y-0.5">
+                <p className="text-[10px] font-mono uppercase tracking-[0.2em] text-[#C6A667]">
+                  CREATE · SEAL · SHARE · SURPRISE
+                </p>
+                <h2 className="text-base sm:text-lg font-serif font-bold text-white">
+                  {t('Một lời chúc đẹp xứng đáng được tiếp nối.', 'A little kindness deserves to be shared.')}
+                </h2>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    navigate(
+                      localePath(
+                        `/gift/studio?thankYouFor=${encodeURIComponent(gift.giftId)}&recipient=${encodeURIComponent(
+                          gift.senderIdentityMode === 'anonymous' ? '' : displaySenderAfterOpen
+                        )}`
+                      )
+                    )
+                  }
+                  className="px-3.5 py-2 rounded-lg bg-[#C6A667] hover:bg-[#b59454] text-[#0E1512] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Heart className="w-3.5 h-3.5" />
+                  <span>{t('Gửi thiệp cảm ơn', 'Send Your Thanks')}</span>
+                </button>
+                <Link
+                  to={localePath('/gift/studio')}
+                  className="px-3.5 py-2 rounded-lg bg-white/10 hover:bg-white/15 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>{t('Tạo thiệp cho bạn bè', 'Create a Card for Friends')}</span>
+                </Link>
+                <Link
+                  to={localePath('/gift/shop')}
+                  className="px-3.5 py-2 rounded-lg border border-white/15 hover:border-[#C6A667] text-white/90 text-xs font-semibold inline-flex items-center gap-1.5"
+                >
+                  <Coffee className="w-3.5 h-3.5" />
+                  <span>{t('Tặng một món cà phê', 'Gift a Coffee')}</span>
+                </Link>
+                <Link
+                  to={localePath('/gift/personality')}
+                  className="px-3.5 py-2 rounded-lg border border-white/15 hover:border-[#C6A667] text-white/90 text-xs font-semibold inline-flex items-center gap-1.5"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>{t('Khám phá 8 cá tính của bạn', 'Discover Your ROAR')}</span>
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const shareUrl = `${window.location.origin}${localePath('/gift')}`;
+                    if (navigator.share) {
+                      navigator.share({ title: 'ROAR Gift Ecosystem', url: shareUrl }).catch(() => {});
+                    } else {
+                      navigator.clipboard?.writeText(shareUrl).catch(() => {});
+                      showToast(t('Đã sao chép link ROAR Gift!', 'ROAR Gift link copied!'));
+                    }
+                  }}
+                  className="px-3 py-2 rounded-lg border border-white/15 hover:border-[#C6A667] text-white/80 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Share2 className="w-3.5 h-3.5" />
+                  <span>{t('Chia sẻ trải nghiệm', 'Share Experience')}</span>
+                </button>
+              </div>
+
+              <div className="pt-2.5 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-[11px] text-white/55">
+                <Link to={localePath('/gift')} className="hover:text-[#C6A667]">
+                  {t('← Về trang chủ ROAR Gift', '← Back to ROAR Gift Home')}
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setReportOpen((v) => !v)}
+                  className="inline-flex items-center gap-1 hover:text-white cursor-pointer"
+                >
+                  <Flag className="w-3 h-3" />
+                  <span>{t('Báo cáo nội dung', 'Report Content')}</span>
+                </button>
+              </div>
+
+              {reportOpen && (
+                <form onSubmit={handleSubmitReport} className="pt-2 space-y-2 text-xs">
+                  {reportSubmitted ? (
+                    <p className="text-[#7CE0A8]">{t('Đã ghi nhận phản hồi. Đội ngũ ROAR sẽ kiểm duyệt sớm.', 'Report submitted. Thank you.')}</p>
+                  ) : (
+                    <div className="flex flex-wrap gap-2">
+                      <select
+                        value={reportReason}
+                        onChange={(e) => setReportReason(e.target.value)}
+                        className="px-3 py-1.5 rounded-lg bg-black/40 border border-white/15 text-xs text-white"
+                      >
+                        <option value="inappropriate">{t('Nội dung không phù hợp', 'Inappropriate content')}</option>
+                        <option value="spam">{t('Tin nhắn rác / Spam', 'Spam or unwanted')}</option>
+                        <option value="privacy">{t('Yêu cầu quyền riêng tư', 'Privacy removal request')}</option>
+                      </select>
+                      <button type="submit" className="px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white font-semibold cursor-pointer">
+                        {t('Gửi báo cáo', 'Submit Report')}
+                      </button>
+                    </div>
+                  )}
+                </form>
+              )}
             </div>
           </div>
         )}
       </div>
-
-      {/* Inline Custom Wax-Seal Gift Card Creator Modal */}
-      {creatorOpen && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-          <div className="relative w-full max-w-lg rounded-2xl bg-[#111B16] border border-[#C6A667]/45 text-[#F8F5EF] p-6 shadow-2xl space-y-5 my-8">
-            <div className="flex items-center justify-between border-b border-white/10 pb-3">
-              <div>
-                <p className="text-[10px] font-mono uppercase tracking-[0.22em] text-[#C6A667]">
-                  ROAR WAX-SEAL STUDIO
-                </p>
-                <h2 className="text-lg font-bold text-white">
-                  {t('Tạo Thiệp Mở Quà Sáp Vàng', 'Create Wax-Seal Gift Card')}
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setCreatorOpen(false)}
-                className="p-1.5 rounded-lg text-white/60 hover:text-white hover:bg-white/10 cursor-pointer"
-                aria-label="Close"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {createdShareUrl ? (
-              <div className="space-y-4">
-                <div className="rounded-xl bg-[#003D25]/60 border border-[#C6A667]/40 p-4 space-y-2">
-                  <p className="text-xs font-semibold text-[#E6CC93]">
-                    {t('Phong thư sáp vàng đã sẵn sàng gửi tặng!', 'Your wax-seal envelope is ready to share!')}
-                  </p>
-                  <p className="text-xs font-mono text-white/80 break-all bg-black/30 p-2.5 rounded-lg">
-                    {createdShareUrl}
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      navigator.clipboard?.writeText(createdShareUrl).catch(() => {});
-                      setCopiedLink(true);
-                      setTimeout(() => setCopiedLink(false), 1800);
-                    }}
-                    className="flex-1 py-2.5 px-4 rounded-xl bg-[#C6A667] hover:bg-[#b59454] text-[#0E1512] font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    {copiedLink ? <Check className="w-4 h-4" /> : <Share2 className="w-4 h-4" />}
-                    <span>{copiedLink ? t('Đã sao chép link!', 'Link Copied!') : t('Sao chép link gửi bạn bè', 'Copy Share Link')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCreatorOpen(false);
-                      navigate(localePath(createdSharePath));
-                    }}
-                    className="py-2.5 px-4 rounded-xl border border-white/20 hover:border-[#C6A667] text-white text-xs font-semibold cursor-pointer"
-                  >
-                    {t('Mở thử ngay →', 'Preview Now →')}
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <form onSubmit={handleCreateCustomGift} className="space-y-4 text-xs">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <label className="space-y-1 block">
-                    <span className="text-white/70 font-medium">{t('Tên người gửi', 'From')}</span>
-                    <input
-                      type="text"
-                      value={senderInput}
-                      onChange={(e) => setSenderInput(e.target.value)}
-                      placeholder={t('VD: Minh Nghĩa', 'e.g. Alex')}
-                      className="w-full bg-black/35 border border-white/15 rounded-lg px-3 py-2 text-white focus:border-[#C6A667] outline-none"
-                    />
-                  </label>
-                  <label className="space-y-1 block">
-                    <span className="text-white/70 font-medium">{t('Tên người nhận', 'To')}</span>
-                    <input
-                      type="text"
-                      value={recipientInput}
-                      onChange={(e) => setRecipientInput(e.target.value)}
-                      placeholder={t('VD: Team Marketing / Anh Tuấn', 'e.g. Sarah')}
-                      className="w-full bg-black/35 border border-white/15 rounded-lg px-3 py-2 text-white focus:border-[#C6A667] outline-none"
-                    />
-                  </label>
-                </div>
-
-                <label className="space-y-1 block">
-                  <span className="text-white/70 font-medium">{t('Lời chúc in lên thiệp', 'Greeting Message')}</span>
-                  <textarea
-                    rows={3}
-                    value={messageInput}
-                    onChange={(e) => setMessageInput(e.target.value)}
-                    placeholder={t('Gửi tặng bạn chút hương cà phê Cao nguyên cho ngày mới đầy năng lượng...', 'Write a warm coffee note...')}
-                    className="w-full bg-black/35 border border-white/15 rounded-lg px-3 py-2 text-white focus:border-[#C6A667] outline-none resize-none"
-                  />
-                </label>
-
-                <div className="space-y-1.5">
-                  <span className="text-white/70 font-medium block">{t('Chất liệu thiệp', 'Card Theme')}</span>
-                  <div className="grid grid-cols-3 gap-2">
-                    {(
-                      [
-                        { id: 'gold', vi: 'Vàng Kim Đen', en: 'Obsidian Gold' },
-                        { id: 'emerald', vi: 'Xanh Rừng', en: 'Forest Emerald' },
-                        { id: 'cream', vi: 'Kem Mộc', en: 'Warm Ivory' },
-                      ] as const
-                    ).map((th) => (
-                      <button
-                        key={th.id}
-                        type="button"
-                        onClick={() => setThemeInput(th.id)}
-                        className={`py-2 px-2 rounded-lg border font-semibold cursor-pointer transition ${
-                          themeInput === th.id
-                            ? 'border-[#C6A667] bg-[#C6A667]/20 text-[#E6CC93]'
-                            : 'border-white/15 text-white/65 hover:border-white/30'
-                        }`}
-                      >
-                        {t(th.vi, th.en)}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {selectableProducts.length > 0 && (
-                  <div className="space-y-1.5">
-                    <span className="text-white/70 font-medium block">
-                      {t('Gợi ý tối đa 2 dòng cà phê kèm thiệp', 'Include up to 2 coffee pairings')}
-                    </span>
-                    <div className="grid grid-cols-2 gap-1.5 max-h-36 overflow-y-auto pr-1">
-                      {selectableProducts.map((p) => {
-                        const checked = selectedSlugs.includes(p.slug);
-                        return (
-                          <button
-                            key={p.slug}
-                            type="button"
-                            onClick={() => toggleProductSlug(p.slug)}
-                            className={`text-left px-2.5 py-2 rounded-lg border transition cursor-pointer truncate ${
-                              checked
-                                ? 'border-[#C6A667] bg-[#C6A667]/15 text-[#E6CC93]'
-                                : 'border-white/10 text-white/70 hover:border-white/25'
-                            }`}
-                          >
-                            {lang === 'vi' ? p.name_vi : p.name_en}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={creating}
-                  className="w-full py-3 rounded-xl bg-[#C6A667] hover:bg-[#b59454] text-[#0E1512] font-bold text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
-                >
-                  <Gift className="w-4 h-4" />
-                  <span>
-                    {creating
-                      ? t('Đang đóng dấu sáp vàng...', 'Sealing Envelope...')
-                      : t('Đóng Dấu Sáp Vàng & Lấy Link Chia Sẻ', 'Seal Envelope & Get Share Link')}
-                  </span>
-                </button>
-              </form>
-            )}
-          </div>
-        </div>
-      )}
     </div>
   );
 };

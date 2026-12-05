@@ -112,7 +112,9 @@ export const RoarNeonSaberGame: React.FC<RoarNeonSaberGameProps> = ({
   const [bestScore, setBestScore] = useState(() => Number(savedProgress?.best_score || 0));
   const [combo, setCombo] = useState(0);
   const [shieldHp, setShieldHp] = useState(5);
-  const [timeLeft, setTimeLeft] = useState(50);
+  const [wave, setWave] = useState(1);
+  const [speedPreset, setSpeedPreset] = useState<0.8 | 1.0 | 1.25>(1.0);
+  const [timeLeft, setTimeLeft] = useState(55);
   const [bgmTrack, setBgmTrack] = useState<BgmTrackId>('synthwave');
   const [muted, setMuted] = useState(() => stereoArcadeAudio.isMuted());
   const [claiming, setClaiming] = useState(false);
@@ -122,6 +124,8 @@ export const RoarNeonSaberGame: React.FC<RoarNeonSaberGameProps> = ({
 
   const bestRef = useRef(bestScore);
   bestRef.current = bestScore;
+  const speedPresetRef = useRef<0.8 | 1.0 | 1.25>(speedPreset);
+  speedPresetRef.current = speedPreset;
   const onSaveRef = useRef(onSaveProgress);
   onSaveRef.current = onSaveProgress;
 
@@ -131,7 +135,9 @@ export const RoarNeonSaberGame: React.FC<RoarNeonSaberGameProps> = ({
     combo: 0,
     maxCombo: 0,
     hp: 5,
-    timeLeft: 50,
+    wave: 1,
+    waveElapsed: 0,
+    timeLeft: 55,
     spawnTimer: 0.35,
     nextId: 1,
     elapsed: 0,
@@ -186,8 +192,10 @@ export const RoarNeonSaberGame: React.FC<RoarNeonSaberGameProps> = ({
     s.combo = 0;
     s.maxCombo = 0;
     s.hp = 5;
-    s.timeLeft = 50;
-    s.spawnTimer = 0.25;
+    s.wave = 1;
+    s.waveElapsed = 0;
+    s.timeLeft = 55;
+    s.spawnTimer = 0.35;
     s.shake = 0;
     s.feverFlash = 0;
     s.laneFlash = [0, 0, 0, 0];
@@ -201,7 +209,8 @@ export const RoarNeonSaberGame: React.FC<RoarNeonSaberGameProps> = ({
     setScore(0);
     setCombo(0);
     setShieldHp(5);
-    setTimeLeft(50);
+    setWave(1);
+    setTimeLeft(55);
     setClaimed(false);
     setClaimError('');
     setShowFx(false);
@@ -445,16 +454,35 @@ export const RoarNeonSaberGame: React.FC<RoarNeonSaberGameProps> = ({
 
       if (s.phase === 'playing') {
         s.timeLeft = Math.max(0, s.timeLeft - dt);
+        s.waveElapsed += dt;
+        if (s.waveElapsed >= 12) {
+          s.waveElapsed = 0;
+          s.wave += 1;
+          const waveBonus = 100 * s.wave;
+          s.score += waveBonus;
+          s.hp = Math.min(5, s.hp + 1);
+          setWave(s.wave);
+          setScore(s.score);
+          setShieldHp(s.hp);
+          stereoArcadeAudio.victoryFanfare();
+          s.popups.push({
+            x: W / 2,
+            y: 220,
+            text: `WAVE ${s.wave} · +${waveBonus} · +1♥`,
+            color: '#FDE047',
+            life: 1.3,
+          });
+        }
         if (s.timeLeft <= 0) {
           finishGame();
         }
 
-        // Spawn rhythm cubes aligned roughly to beat cadence
+        // Spawn rhythm cubes scaled cleanly by player speed preset & wave
         s.spawnTimer -= dt;
-        const speedMult = 1 + (50 - s.timeLeft) * 0.012;
+        const speedMult = speedPresetRef.current * (0.95 + (s.wave - 1) * 0.08);
         if (s.spawnTimer <= 0) {
           const lane = Math.floor(Math.random() * 4);
-          const isBomb = s.elapsed > 4 && Math.random() < 0.12;
+          const isBomb = s.elapsed > 4 && Math.random() < 0.11;
           const dirs: SlashDir[] = ['left', 'right', 'up', 'down'];
           s.cubes.push({
             id: s.nextId++,
@@ -466,7 +494,7 @@ export const RoarNeonSaberGame: React.FC<RoarNeonSaberGameProps> = ({
             missed: false,
           });
           // Occasional double-note harmony chord!
-          if (!isBomb && Math.random() < 0.22) {
+          if (!isBomb && Math.random() < 0.2) {
             const lane2 = (lane + 2) % 4;
             s.cubes.push({
               id: s.nextId++,
@@ -478,13 +506,13 @@ export const RoarNeonSaberGame: React.FC<RoarNeonSaberGameProps> = ({
               missed: false,
             });
           }
-          s.spawnTimer = Math.max(0.32, 0.58 - (50 - s.timeLeft) * 0.0045);
+          s.spawnTimer = Math.max(0.36, (0.64 - (s.wave - 1) * 0.04) / speedPresetRef.current);
         }
 
         // Advance cubes
         for (let i = s.cubes.length - 1; i >= 0; i--) {
           const c = s.cubes[i];
-          c.z += dt * 0.56 * speedMult;
+          c.z += dt * 0.5 * speedMult;
           if (!c.sliced && !c.missed && c.z > 1.03) {
             c.missed = true;
             if (c.kind !== 'bomb') {
@@ -808,6 +836,32 @@ export const RoarNeonSaberGame: React.FC<RoarNeonSaberGameProps> = ({
         onSelectTrack={handleSelectTrack}
         onToggleMute={handleToggleMute}
       />
+
+      {/* Speed Selector & Wave HUD */}
+      <div className="w-full flex items-center justify-between gap-2 bg-[#041C12] border border-[#C6A667]/25 rounded-xl px-2.5 py-1.5 text-[11px] text-white">
+        <span className="font-mono font-bold text-emerald-300">
+          {isVi ? `Vòng ${wave}` : `Wave ${wave}`}
+        </span>
+        <div className="flex items-center gap-1">
+          {([
+            { v: 0.8 as const, l: isVi ? '0.8× Êm' : '0.8× Chill' },
+            { v: 1.0 as const, l: isVi ? '1.0× Chuẩn' : '1.0× Pro' },
+            { v: 1.25 as const, l: '1.25× Turbo' },
+          ]).map((opt) => (
+            <button
+              key={opt.v}
+              type="button"
+              disabled={phase === 'playing'}
+              onClick={() => setSpeedPreset(opt.v)}
+              className={`px-2 py-0.5 rounded-md text-[10px] font-bold cursor-pointer disabled:opacity-50 ${
+                speedPreset === opt.v ? 'bg-[#C6A667] text-[#111111]' : 'bg-white/10 text-white/75'
+              }`}
+            >
+              {opt.l}
+            </button>
+          ))}
+        </div>
+      </div>
 
       {/* HUD */}
       <div className="w-full grid grid-cols-4 gap-1.5 bg-[#041C12] border border-[#C6A667]/30 rounded-xl p-2 text-white">

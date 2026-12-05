@@ -232,7 +232,8 @@ export const RoarCubePage: React.FC = () => {
       className="h-[100dvh] w-full flex flex-col overflow-hidden bg-[#0D1117] text-[#F8F5EF]"
     >
       {/* COMPACT ROAR COFFEE BRAND HEADER (Always keeps Back to ROAR Coffee visible on Mobile & PWA App) */}
-      <header className="min-h-[52px] shrink-0 px-2.5 sm:px-5 pt-safe bg-[#08130E] border-b border-[#C6A667]/25 flex items-center justify-between gap-2 z-30">
+      <header className="shrink-0 pt-safe bg-[#08130E] border-b border-[#C6A667]/25 z-30">
+        <div className="min-h-[52px] px-2.5 sm:px-5 flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
           <Link
             to={localePath('/')}
@@ -350,6 +351,7 @@ export const RoarCubePage: React.FC = () => {
           >
             {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
           </button>
+        </div>
         </div>
       </header>
 

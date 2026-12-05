@@ -18,6 +18,7 @@ import {
   verifyPassword,
 } from './server/auth.ts';
 import { db, initDatabase, logAudit } from './server/db.ts';
+import { NUTS_SNACKS_PRIORITY_ORDER } from './server/nutsSnacksSeed.ts';
 import { registerMarketPricesRoutes } from './server/marketPrices.ts';
 import { registerVisitAnalyticsRoutes } from './server/analyticsVisits.ts';
 import {
@@ -33,7 +34,9 @@ import { registerRoarEnterpriseRoutes } from './src/server/roarEnterpriseRoutes.
 import { registerRoarProSuiteRoutes } from './src/server/roarProSuiteRoutes.ts';
 import { registerRoarSpecialtySuiteRoutes } from './src/server/roarSpecialtySuiteRoutes.ts';
 import { dispatchOperationalAlert, registerOpsPosRoutes } from './serverOpsPosRoutes.ts';
-import { registerRealtimeInventoryRevenueRoutes, broadcastOpsRealtimeEvent } from './server/realtimeInventoryRevenueRoutes.ts';
+import { registerCommunityRoutes } from './serverCommunityRoutes.ts';
+import { registerEngagementRoutes } from './serverEngagementRoutes.ts';
+import { registerRoarGiftRoutes } from './src/server/roarGiftRoutes.ts';
 import { attachRealtimeWebSocketServer, registerRealtimeSagaRoutes } from './server/realtimeSaga.ts';
 import { hashBackupCode, verifyTotpCode } from './server/totp.ts';
 import { dispatchB2BInquiryEmail, dispatchOrderConfirmationEmail } from './server/mailer.ts';
@@ -45,15 +48,6 @@ import {
   restoreFromSnapshot,
   scheduleSnapshotSync,
 } from './server/snapshot.ts';
-import {
-  NUTS_SNACKS_CATEGORY_KEY,
-  NUTS_SNACKS_CATEGORY_META,
-  NUTS_SNACKS_CROSS_SELL_SKUS,
-  isVariantBuyable,
-  normalizeCategoryParam,
-  sortNutsSnacksProducts,
-  stripInternalVariantFields,
-} from './shared/nutsSnacksCatalog.ts';
 import {
   exportProductionVault,
   getProductionVaultSummary,
@@ -67,9 +61,13 @@ import {
 import {
   chatWithRoarBarista,
   GeminiTranslationError,
+  STUDIO_TTS_VOICES,
+  type StudioTtsVoiceId,
+  synthesizeArticleSpeech,
   translateProductViToEn,
 } from './server/gemini.ts';
 import {
+  applyRetailPackDiscount,
   calculateShippingFee,
   generateEan13Barcode,
   normalizeVolumeTiers,
@@ -304,7 +302,6 @@ app.get('/sitemap.xml', (_req, res) => {
     '/shop',
     '/coffee/roasted',
     '/coffee/ca-phe-phin-giay',
-    NUTS_SNACKS_CATEGORY_META.route,
     '/coffee/green-beans',
     '/coffee/instant',
     '/personalities',
@@ -319,6 +316,10 @@ app.get('/sitemap.xml', (_req, res) => {
     '/farm-membership',
     '/gia-thi-truong',
     '/journal',
+    '/gift',
+    '/gift/templates',
+    '/gift/personality',
+    '/gift/business',
     '/contact',
   ];
   const products = db.prepare("SELECT slug FROM products WHERE status != 'draft'").all() as Array<{ slug: string }>;
@@ -538,6 +539,9 @@ app.post('/api/auth/login', (req, res) => {
       totpEnabled: Boolean(user.totp_enabled),
       companyName: user.company_name,
       b2bVerified: Boolean(user.b2b_verified),
+      avatarUrl: user.avatar_url || '',
+      bio: user.bio || '',
+      city: user.city || '',
     },
   });
 });
@@ -604,8 +608,87 @@ app.post('/api/auth/social', (req, res) => {
       emailVerified: Boolean(user.email_verified),
       companyName: user.company_name,
       b2bVerified: Boolean(user.b2b_verified),
+      avatarUrl: user.avatar_url || '',
+      bio: user.bio || '',
+      city: user.city || '',
     },
   });
+});
+
+// Sliding-window rate limit for Studio Neural TTS endpoint (60 chunk syntheses / minute / IP)
+const ttsRateWindowMs = 60_000;
+const ttsRateMaxPerWindow = 60;
+const ttsRateBuckets = new Map<string, number[]>();
+
+app.post('/api/tts', async (req, res) => {
+  const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown')
+    .split(',')[0]
+    .trim();
+  const now = Date.now();
+  const recent = (ttsRateBuckets.get(ip) || []).filter((ts) => now - ts < ttsRateWindowMs);
+  if (recent.length >= ttsRateMaxPerWindow) {
+    res.status(429).json({
+      error: 'Bạn đang gửi yêu cầu đọc audio quá nhanh, vui lòng thử lại sau vài giây.',
+      code: 'RATE_LIMITED',
+    });
+    return;
+  }
+  recent.push(now);
+  ttsRateBuckets.set(ip, recent);
+  if (ttsRateBuckets.size > 500) {
+    for (const [k, v] of ttsRateBuckets.entries()) {
+      if (v.length === 0 || now - v[v.length - 1] > ttsRateWindowMs) {
+        ttsRateBuckets.delete(k);
+      }
+    }
+  }
+
+  const rawText = typeof req.body?.text === 'string' ? req.body.text : '';
+  // Strip control characters and enforce strict max length per chunk
+  const cleanText = rawText.replace(/[\u0000-\u001F\u007F]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!cleanText || cleanText.length < 2) {
+    res.status(400).json({ error: 'Nội dung cần đọc không hợp lệ.', code: 'INVALID_TEXT' });
+    return;
+  }
+  if (cleanText.length > 1800) {
+    res.status(400).json({ error: 'Đoạn văn bản vượt quá độ dài cho phép (tối đa 1800 ký tự).', code: 'TEXT_TOO_LONG' });
+    return;
+  }
+
+  const rawLang = req.body?.lang === 'en' ? 'en' : 'vi';
+  const rawVoiceId = String(req.body?.voiceId || 'kore_north');
+  const voiceId: StudioTtsVoiceId = Object.prototype.hasOwnProperty.call(STUDIO_TTS_VOICES, rawVoiceId)
+    ? (rawVoiceId as StudioTtsVoiceId)
+    : 'kore_north';
+
+  const cacheKey = crypto
+    .createHash('sha256')
+    .update(`${rawLang}|${voiceId}|${cleanText}`)
+    .digest('hex');
+
+  try {
+    const { wavBuffer, cacheHit } = await synthesizeArticleSpeech({
+      text: cleanText,
+      voiceId,
+      lang: rawLang,
+      cacheKey,
+    });
+    res.setHeader('Content-Type', 'audio/wav');
+    res.setHeader('Content-Length', String(wavBuffer.length));
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.setHeader('X-TTS-Cache', cacheHit ? 'HIT' : 'MISS');
+    res.status(200).send(wavBuffer);
+  } catch (err: any) {
+    const status = err instanceof GeminiTranslationError ? err.status : 502;
+    const code = err instanceof GeminiTranslationError ? err.code : 'TTS_ERROR';
+    if (status === 429 || status === 503) {
+      res.setHeader('Retry-After', '3');
+    }
+    res.status(status).json({
+      error: err?.message || 'Không thể khởi tạo giọng đọc studio lúc này.',
+      code,
+    });
+  }
 });
 
 app.post('/api/ai/chat', async (req, res) => {
@@ -742,8 +825,8 @@ app.post('/api/ai/chat', async (req, res) => {
       quickLinks = [{ label: isEn ? 'View Promotions' : 'Xem tất cả Khuyến mãi', to: '/promotions' }];
     } else if (q.includes('vùng trồng') || q.includes('nguồn gốc') || q.includes('cầu đất') || q.includes('đắk lắk') || q.includes('tây nguyên') || q.includes('thương hiệu') || q.includes('giới thiệu') || q.includes('origin') || q.includes('story') || q.includes('about')) {
       reply = isEn
-        ? 'ROAR COFFEE® sources directly from Vietnam’s finest highlands: Cầu Đất (Đà Lạt, 1,500m+ Arabica), Buôn Ma Thuột / Đắk Lắk (Fine Robusta), Gia Lai, and Kon Tum — roasted fresh to express 7 distinct Brand Personalities.'
-        : 'ROAR COFFEE® tuyển chọn trực tiếp từ các vùng nguyên liệu trứ danh Việt Nam: Cầu Đất (Đà Lạt 1.500m+ cho Arabica), Buôn Ma Thuột / Đắk Lắk (Fine Robusta), Gia Lai & Kon Tum — rang mới mỗi mẻ theo 7 Cá tính thương hiệu riêng biệt.';
+        ? 'ROAR COFFEE® sources directly from Vietnam’s finest highlands: Cầu Đất (Đà Lạt, 1,500m+ Arabica), Buôn Ma Thuột / Đắk Lắk (Fine Robusta), Gia Lai, and Kon Tum — roasted fresh to express 8 distinct Brand Personalities including THE DRAGON.'
+        : 'ROAR COFFEE® tuyển chọn trực tiếp từ các vùng nguyên liệu trứ danh Việt Nam: Cầu Đất (Đà Lạt 1.500m+ cho Arabica), Buôn Ma Thuột / Đắk Lắk (Fine Robusta), Gia Lai & Kon Tum — rang mới mỗi mẻ theo 8 Cá tính thương hiệu riêng biệt (bao gồm Rồng Việt Nam).';
       quickLinks = [
         { label: isEn ? 'Growing Regions' : 'Khám phá Vùng trồng', to: '/regions' },
         { label: isEn ? 'Brand Story' : 'Câu chuyện ROAR', to: '/about' },
@@ -811,7 +894,10 @@ app.post('/api/ai/chat', async (req, res) => {
       reply = isEn
         ? 'For smooth Espresso, aromatic Arabica, or luxury gifting, explore Black Panther Signature Reserve, Fox Espresso, or Arabica S18 CBU below:'
         : 'Với gu Espresso hậu ngọt, hương thơm tinh tế hoặc làm quà biếu cao cấp, bạn hãy chọn Báo Đen Signature Reserve, Cáo Espresso hoặc Arabica S18 CBU bên dưới nhé:';
-      quickLinks = [{ label: isEn ? 'Explore 7 Personalities' : 'Khám phá 7 Cá tính ROAR', to: '/personalities' }];
+      quickLinks = [
+        { label: isEn ? 'Explore 8 Personalities' : 'Khám phá 8 Cá tính ROAR', to: '/personalities' },
+        { label: isEn ? 'ROAR Gift Ecosystem' : 'Tạo Thiệp Quà Tặng ROAR Gift', to: '/gift' },
+      ];
     } else {
       matched = allProducts.filter((p) => p.category === 'roasted' || p.category === 'roasted_beans').slice(0, 3);
       reply = isEn
@@ -923,6 +1009,9 @@ app.get('/api/auth/me', (req: AuthedRequest, res) => {
       deletionRequested: Boolean(user.deletion_requested),
       companyName: user.company_name,
       b2bVerified: Boolean(user.b2b_verified),
+      avatarUrl: user.avatar_url || '',
+      bio: user.bio || '',
+      city: user.city || '',
       points,
       walletBalanceVnd: Number(user.wallet_balance_vnd || 0),
       unreadNotifications,
@@ -1570,24 +1659,36 @@ app.post('/api/admin/wallets/adjust', requirePermission('customers', 'promotions
 
 // ---------- MEMBER PROFILE & ACCOUNT ----------
 app.patch('/api/account/profile', requireAuth, (req: AuthedRequest, res) => {
-  const { fullName, phone, addresses, notificationPrefs, privacyPrefs } = req.body || {};
+  const { fullName, phone, addresses, notificationPrefs, privacyPrefs, bio, city } = req.body || {};
   const userId = req.authUser!.userId;
   const current = db.prepare('SELECT * FROM users WHERE id = ?').get(userId) as any;
   if (!current) {
     res.status(404).json({ error: 'Account not found' });
     return;
   }
+  const nextName = fullName ? String(fullName).trim().slice(0, 80) : current.full_name;
+  const nextBio = bio !== undefined ? String(bio).trim().slice(0, 260) : (current.bio || '');
+  const nextCity = city !== undefined ? String(city).trim().slice(0, 60) : (current.city || '');
   db.prepare(`
-    UPDATE users SET full_name = ?, phone = ?, addresses_json = ?, notification_prefs_json = ?, privacy_prefs_json = ?
+    UPDATE users SET full_name = ?, phone = ?, addresses_json = ?, notification_prefs_json = ?, privacy_prefs_json = ?, bio = ?, city = ?
     WHERE id = ?
   `).run(
-    fullName ? String(fullName).trim() : current.full_name,
-    phone !== undefined ? String(phone).trim() : current.phone,
+    nextName,
+    phone !== undefined ? String(phone).trim().slice(0, 30) : current.phone,
     addresses ? JSON.stringify(addresses) : current.addresses_json,
     notificationPrefs ? JSON.stringify(notificationPrefs) : current.notification_prefs_json,
     privacyPrefs ? JSON.stringify(privacyPrefs) : current.privacy_prefs_json,
+    nextBio,
+    nextCity,
     userId
   );
+  if (fullName && nextName !== current.full_name) {
+    db.prepare('UPDATE community_brew_posts SET author_name = ? WHERE user_id = ?').run(nextName, userId);
+    db.prepare('UPDATE community_brew_comments SET author_name = ? WHERE user_id = ?').run(nextName, userId);
+    db.prepare('UPDATE community_qa_questions SET author_name = ? WHERE user_id = ?').run(nextName, userId);
+    db.prepare('UPDATE community_qa_answers SET author_name = ? WHERE user_id = ?').run(nextName, userId);
+  }
+  scheduleSnapshotSync(db);
   res.json({ ok: true });
 });
 
@@ -1614,7 +1715,7 @@ app.post('/api/account/request-deletion', requireAuth, (req: AuthedRequest, res)
 app.get('/api/account/dashboard', requireAuth, (req: AuthedRequest, res) => {
   const userId = req.authUser!.userId;
   const syncedTier = syncUserTierInDb(userId);
-  const user = db.prepare('SELECT id, email, full_name, phone, role, member_code, tier, email_verified, addresses_json, notification_prefs_json, privacy_prefs_json, deletion_requested FROM users WHERE id = ?').get(userId) as any;
+  const user = db.prepare('SELECT id, email, full_name, phone, role, member_code, tier, email_verified, avatar_url, bio, city, addresses_json, notification_prefs_json, privacy_prefs_json, deletion_requested FROM users WHERE id = ?').get(userId) as any;
   const points = getPointsSummary(userId);
   const ledger = db
     .prepare('SELECT * FROM points_ledger WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT 50')
@@ -1772,11 +1873,16 @@ app.get('/api/pages/:slug', (req, res) => {
 });
 
 app.get('/api/products', (req, res) => {
-  const { category, sub_category, search, screen, processing, coffee_type, mascot, status } = req.query;
+  const { category, sub_group, search, screen, processing, coffee_type, mascot, status } = req.query;
   let sql = "SELECT * FROM products WHERE status != 'draft'";
   const params: any[] = [];
 
-  const normalizedCategory = normalizeCategoryParam(String(category || ''));
+  const normalizedCategory =
+    category === 'ca-phe-phin-giay' || category === 'drip-bag'
+      ? 'drip_bag'
+      : category === 'hat-do-an-nhe-cacao' || category === 'nuts-snacks-cacao'
+        ? 'nuts_snacks_cacao'
+        : category;
 
   if (normalizedCategory && normalizedCategory !== 'all') {
     if (normalizedCategory === 'gift_voucher') {
@@ -1788,9 +1894,9 @@ app.get('/api/products', (req, res) => {
       params.push(normalizedCategory);
     }
   }
-  if (sub_category && sub_category !== 'all') {
-    sql += ' AND sub_category = ?';
-    params.push(String(sub_category));
+  if (sub_group && sub_group !== 'all') {
+    sql += ' AND LOWER(sub_category) = ?';
+    params.push(String(sub_group).trim().toLowerCase());
   }
   if (screen && screen !== 'all') {
     sql += ' AND screen_size = ?';
@@ -1819,7 +1925,7 @@ app.get('/api/products', (req, res) => {
   }
 
   sql += ' ORDER BY featured DESC, id ASC';
-  let rows = db.prepare(sql).all(...params) as any[];
+  const rows = db.prepare(sql).all(...params) as any[];
   const dripBagOrder: Record<string, number> = {
     'phin-giay-dam-vi': 1,
     'phin-giay-gu-viet': 2,
@@ -1827,8 +1933,13 @@ app.get('/api/products', (req, res) => {
   };
   if (normalizedCategory === 'drip_bag') {
     rows.sort((a, b) => (dripBagOrder[a.slug] ?? 99) - (dripBagOrder[b.slug] ?? 99) || a.id - b.id);
-  } else if (normalizedCategory === NUTS_SNACKS_CATEGORY_KEY) {
-    rows = sortNutsSnacksProducts(rows);
+  } else if (normalizedCategory === 'nuts_snacks_cacao') {
+    rows.sort(
+      (a, b) =>
+        (NUTS_SNACKS_PRIORITY_ORDER[String(a.sku || '')] ?? 99) -
+          (NUTS_SNACKS_PRIORITY_ORDER[String(b.sku || '')] ?? 99) ||
+        a.id - b.id
+    );
   }
   const products = rows.map((p) => ({
     ...p,
@@ -1836,7 +1947,7 @@ app.get('/api/products', (req, res) => {
     blend_summary_vi: p.blend_public ? p.blend_summary_vi : 'Tỷ lệ phối trộn bảo mật nội bộ',
     blend_summary_en: p.blend_public ? p.blend_summary_en : 'Confidential proprietary blend ratio',
     brewing_methods: JSON.parse(p.brewing_methods_json || '[]'),
-    variants: stripInternalVariantFields(JSON.parse(p.variants_json || '[]')),
+    variants: JSON.parse(p.variants_json || '[]'),
     pricing_tiers: JSON.parse(p.pricing_tiers_json || '[]'),
     packaging_options: JSON.parse(p.packaging_options_json || '[]'),
     gallery_images: JSON.parse(p.gallery_images_json || '[]'),
@@ -1857,17 +1968,6 @@ app.get('/api/products/:slug', (req, res) => {
     .prepare("SELECT * FROM products WHERE category = ? AND id != ? AND status != 'draft' LIMIT 4")
     .all(p.category, p.id) as any[];
 
-  const isCoffeeCategory = ['roasted', 'roasted_beans', 'drip_bag', 'instant'].includes(String(p.category));
-  const crossSellRows = isCoffeeCategory
-    ? sortNutsSnacksProducts(
-        db
-          .prepare(
-            `SELECT * FROM products WHERE sku IN (${NUTS_SNACKS_CROSS_SELL_SKUS.map(() => '?').join(', ')}) AND status != 'draft'`
-          )
-          .all(...NUTS_SNACKS_CROSS_SELL_SKUS) as any[]
-      )
-    : [];
-
   res.json({
     product: {
       ...p,
@@ -1875,7 +1975,7 @@ app.get('/api/products/:slug', (req, res) => {
       blend_summary_vi: p.blend_public ? p.blend_summary_vi : 'Tỷ lệ phối trộn bảo mật nội bộ',
       blend_summary_en: p.blend_public ? p.blend_summary_en : 'Confidential proprietary blend ratio',
       brewing_methods: JSON.parse(p.brewing_methods_json || '[]'),
-      variants: stripInternalVariantFields(JSON.parse(p.variants_json || '[]')),
+      variants: JSON.parse(p.variants_json || '[]'),
       pricing_tiers: JSON.parse(p.pricing_tiers_json || '[]'),
       packaging_options: JSON.parse(p.packaging_options_json || '[]'),
       gallery_images: JSON.parse(p.gallery_images_json || '[]'),
@@ -1884,16 +1984,9 @@ app.get('/api/products/:slug', (req, res) => {
     related: related.map((r) => ({
       ...r,
       barcode: r.barcode || '',
-      variants: stripInternalVariantFields(JSON.parse(r.variants_json || '[]')),
+      variants: JSON.parse(r.variants_json || '[]'),
       pricing_tiers: JSON.parse(r.pricing_tiers_json || '[]'),
       gallery_images: JSON.parse(r.gallery_images_json || '[]'),
-    })),
-    crossSell: crossSellRows.map((c) => ({
-      ...c,
-      barcode: c.barcode || '',
-      variants: stripInternalVariantFields(JSON.parse(c.variants_json || '[]')),
-      pricing_tiers: JSON.parse(c.pricing_tiers_json || '[]'),
-      gallery_images: JSON.parse(c.gallery_images_json || '[]'),
     })),
   });
 });
@@ -2552,19 +2645,15 @@ app.post('/api/orders', (req: AuthedRequest, res) => {
     for (const item of items) {
       const product = db.prepare('SELECT * FROM products WHERE id = ?').get(Number(item.productId)) as any;
       if (!product) throw new Error('Product not found in catalog');
-      if (product.status === 'draft' || product.status === 'out_of_stock') {
-        throw new Error(`Sản phẩm "${product.name_vi}" hiện tạm ngưng bán hoặc hết hàng.`);
-      }
       const qty = Math.max(1, Number(item.quantity || 1));
       const pricingTiers = JSON.parse(product.pricing_tiers_json || '[]');
       const variants = JSON.parse(product.variants_json || '[]') as Array<{
-        id?: string;
         label: string;
         labelEn?: string;
         sku?: string;
         priceVnd: number;
-        inventory?: number;
-        status?: string;
+        stock?: number;
+        [key: string]: any;
       }>;
 
       let unitPriceVnd = product.price_vnd;
@@ -2583,27 +2672,17 @@ app.post('/api/orders', (req: AuthedRequest, res) => {
       } else {
         matchedVariantIndex = variants.findIndex(
           (v) =>
-            (item.variantId && v.id && v.id === item.variantId) ||
             (item.sku && v.sku && v.sku === item.sku) ||
             v.label === item.variantLabel ||
             (v.labelEn && v.labelEn === item.variantLabel)
         );
         const matchedVariant = matchedVariantIndex >= 0 ? variants[matchedVariantIndex] : undefined;
-        if (matchedVariant) {
-          if (!isVariantBuyable(matchedVariant, product.status)) {
-            throw new Error(
-              `Quy cách "${matchedVariant.label}" (${matchedVariant.sku || product.sku}) của "${product.name_vi}" hiện hết hàng hoặc chưa mở bán.`
-            );
-          }
-          if (typeof matchedVariant.inventory === 'number' && matchedVariant.inventory < qty) {
-            throw new Error(
-              `Quy cách "${matchedVariant.label}" (${matchedVariant.sku || product.sku}) chỉ còn ${matchedVariant.inventory} sản phẩm trong kho.`
-            );
-          }
-          unitPriceVnd = matchedVariant.priceVnd;
-          variantLabel = matchedVariant.label;
-          if (matchedVariant.sku) resolvedSku = String(matchedVariant.sku);
-        }
+        const baseUnitVnd = matchedVariant ? matchedVariant.priceVnd : product.price_vnd;
+        const baseUnitUsd = matchedVariant ? matchedVariant.priceUsd : product.price_usd;
+        const retailDisc = applyRetailPackDiscount(baseUnitVnd, baseUnitUsd, qty, product.category);
+        unitPriceVnd = retailDisc.unitPriceVnd;
+        variantLabel = matchedVariant ? matchedVariant.label : String(item.variantLabel || 'Standard');
+        if (matchedVariant?.sku) resolvedSku = String(matchedVariant.sku);
       }
 
       const lineTotalVnd = unitPriceVnd * qty;
@@ -2619,19 +2698,19 @@ app.post('/api/orders', (req: AuthedRequest, res) => {
         lineTotalVnd,
       });
 
-      const matchedVariant = matchedVariantIndex >= 0 ? variants[matchedVariantIndex] : undefined;
-      if (matchedVariant && typeof matchedVariant.inventory === 'number') {
-        const prevVarQty = Number(matchedVariant.inventory);
-        const nextVarQty = Math.max(0, prevVarQty - qty);
-        variants[matchedVariantIndex] = {
-          ...matchedVariant,
-          inventory: nextVarQty,
-          status: nextVarQty <= 0 ? 'out_of_stock' : matchedVariant.status || 'active',
-        };
-        const totalProdQty = variants.reduce((sum, v) => sum + Math.max(0, Number(v.inventory || 0)), 0);
-        db.prepare('UPDATE products SET variants_json = ?, inventory = ? WHERE id = ?').run(
+      const hasVariantStockTracking =
+        matchedVariantIndex >= 0 && typeof variants[matchedVariantIndex]?.stock === 'number';
+
+      if (hasVariantStockTracking) {
+        const prevVarStock = Math.max(0, Number(variants[matchedVariantIndex].stock || 0));
+        const nextVarStock = Math.max(0, prevVarStock - qty);
+        variants[matchedVariantIndex] = { ...variants[matchedVariantIndex], stock: nextVarStock };
+        const nextTotalInv = variants.reduce((acc, v) => acc + Math.max(0, Number(v.stock ?? 0)), 0);
+        const nextProdStatus = nextTotalInv === 0 && product.status === 'active' ? 'out_of_stock' : product.status;
+        db.prepare('UPDATE products SET variants_json = ?, inventory = ?, status = ? WHERE id = ?').run(
           JSON.stringify(variants),
-          totalProdQty,
+          nextTotalInv,
+          nextProdStatus,
           product.id
         );
         db.prepare(`
@@ -2641,15 +2720,16 @@ app.post('/api/orders', (req: AuthedRequest, res) => {
           product.id,
           resolvedSku,
           `${product.name_vi} (${variantLabel})`,
-          nextVarQty - prevVarQty,
-          prevVarQty,
-          nextVarQty,
-          `Xuất kho tự động theo biến thể ${resolvedSku}`,
+          nextVarStock - prevVarStock,
+          prevVarStock,
+          nextVarStock,
+          `Xuất kho tự động biến thể ${resolvedSku} cho đơn hàng mới`,
           req.authUser?.email || 'checkout'
         );
       } else if (product.inventory > 0) {
         const nextQty = Math.max(0, Number(product.inventory) - qty);
-        db.prepare('UPDATE products SET inventory = ? WHERE id = ?').run(nextQty, product.id);
+        const nextProdStatus = nextQty === 0 && product.status === 'active' ? 'out_of_stock' : product.status;
+        db.prepare('UPDATE products SET inventory = ?, status = ? WHERE id = ?').run(nextQty, nextProdStatus, product.id);
         db.prepare(`
           INSERT INTO inventory_logs (product_id, sku, product_name, delta, previous_qty, new_qty, reason, note, actor_email)
           VALUES (?, ?, ?, ?, ?, ?, 'order_deduct', ?, ?)
@@ -3710,28 +3790,77 @@ app.get('/api/orders/shipping-status', (req, res) => {
 
 function settleOrderCancellationOrReturn(order: any, nextStatus: 'Cancelled' | 'Returned', actorEmail: string): void {
   const id = Number(order.id);
-  const orderItems = db.prepare('SELECT product_id, quantity FROM order_items WHERE order_id = ?').all(id) as Array<{
-    product_id: number;
-    quantity: number;
-  }>;
+  const orderItems = db
+    .prepare('SELECT product_id, sku, variant_label, quantity FROM order_items WHERE order_id = ?')
+    .all(id) as Array<{
+      product_id: number;
+      sku?: string;
+      variant_label?: string;
+      quantity: number;
+    }>;
   for (const item of orderItems) {
-    const prod = db.prepare('SELECT id, sku, name_vi, inventory FROM products WHERE id = ?').get(item.product_id) as any;
+    const prod = db
+      .prepare('SELECT id, sku, name_vi, inventory, status, variants_json FROM products WHERE id = ?')
+      .get(item.product_id) as any;
     if (prod) {
-      const nextQty = Number(prod.inventory || 0) + item.quantity;
-      db.prepare('UPDATE products SET inventory = ? WHERE id = ?').run(nextQty, item.product_id);
-      db.prepare(`
-        INSERT INTO inventory_logs (product_id, sku, product_name, delta, previous_qty, new_qty, reason, note, actor_email)
-        VALUES (?, ?, ?, ?, ?, ?, 'order_cancel_restock', ?, ?)
-      `).run(
-        prod.id,
-        prod.sku,
-        prod.name_vi,
-        item.quantity,
-        Number(prod.inventory || 0),
-        nextQty,
-        `Hoàn kho tự động từ đơn ${order.order_number} (${nextStatus})`,
-        actorEmail
-      );
+      let variants: any[] = [];
+      try {
+        variants = JSON.parse(prod.variants_json || '[]');
+      } catch {
+        variants = [];
+      }
+      const matchIdx = Array.isArray(variants)
+        ? variants.findIndex(
+            (v: any) =>
+              typeof v?.stock === 'number' &&
+              ((item.sku && v.sku && v.sku === item.sku) ||
+                (item.variant_label && (v.label === item.variant_label || v.labelEn === item.variant_label)))
+          )
+        : -1;
+
+      if (matchIdx >= 0) {
+        const prevVarStock = Math.max(0, Number(variants[matchIdx].stock || 0));
+        const nextVarStock = prevVarStock + item.quantity;
+        variants[matchIdx] = { ...variants[matchIdx], stock: nextVarStock };
+        const nextTotalInv = variants.reduce((acc: number, v: any) => acc + Math.max(0, Number(v.stock ?? 0)), 0);
+        const nextProdStatus = prod.status === 'out_of_stock' && nextTotalInv > 0 ? 'active' : prod.status;
+        db.prepare('UPDATE products SET variants_json = ?, inventory = ?, status = ? WHERE id = ?').run(
+          JSON.stringify(variants),
+          nextTotalInv,
+          nextProdStatus,
+          item.product_id
+        );
+        db.prepare(`
+          INSERT INTO inventory_logs (product_id, sku, product_name, delta, previous_qty, new_qty, reason, note, actor_email)
+          VALUES (?, ?, ?, ?, ?, ?, 'order_cancel_restock', ?, ?)
+        `).run(
+          prod.id,
+          variants[matchIdx].sku || item.sku || prod.sku,
+          `${prod.name_vi} (${variants[matchIdx].label || item.variant_label || ''})`,
+          item.quantity,
+          prevVarStock,
+          nextVarStock,
+          `Hoàn kho tự động biến thể từ đơn ${order.order_number} (${nextStatus})`,
+          actorEmail
+        );
+      } else {
+        const nextQty = Number(prod.inventory || 0) + item.quantity;
+        const nextProdStatus = prod.status === 'out_of_stock' && nextQty > 0 ? 'active' : prod.status;
+        db.prepare('UPDATE products SET inventory = ?, status = ? WHERE id = ?').run(nextQty, nextProdStatus, item.product_id);
+        db.prepare(`
+          INSERT INTO inventory_logs (product_id, sku, product_name, delta, previous_qty, new_qty, reason, note, actor_email)
+          VALUES (?, ?, ?, ?, ?, ?, 'order_cancel_restock', ?, ?)
+        `).run(
+          prod.id,
+          item.sku || prod.sku,
+          prod.name_vi,
+          item.quantity,
+          Number(prod.inventory || 0),
+          nextQty,
+          `Hoàn kho tự động từ đơn ${order.order_number} (${nextStatus})`,
+          actorEmail
+        );
+      }
     } else {
       db.prepare('UPDATE products SET inventory = inventory + ? WHERE id = ?').run(item.quantity, item.product_id);
     }
@@ -4480,24 +4609,6 @@ app.patch('/api/admin/products/:id', requirePermission('products'), async (req: 
     }
   })();
 
-  const parsedNextVariants = (() => {
-    try {
-      return JSON.parse(nextVariantsJson || '[]');
-    } catch {
-      return [];
-    }
-  })();
-  const variantTracksInventory =
-    Array.isArray(parsedNextVariants) &&
-    parsedNextVariants.length > 0 &&
-    parsedNextVariants.some((v: any) => typeof v?.inventory === 'number');
-  const nextProductInventory =
-    b.variants !== undefined && variantTracksInventory
-      ? parsedNextVariants.reduce((sum: number, v: any) => sum + Math.max(0, Number(v?.inventory || 0)), 0)
-      : b.inventory !== undefined
-        ? Number(b.inventory)
-        : existing.inventory;
-
   db.prepare(`
     UPDATE products SET
       sku = ?, barcode = ?, slug = ?, category = ?, sub_category = ?,
@@ -4538,7 +4649,7 @@ app.patch('/api/admin/products/:id', requirePermission('products'), async (req: 
     b.packaging_options !== undefined ? JSON.stringify(b.packaging_options) : existing.packaging_options_json,
     resolvedPriceVnd,
     resolvedPriceUsd,
-    nextProductInventory,
+    b.inventory !== undefined ? Number(b.inventory) : existing.inventory,
     b.moq ?? existing.moq,
     b.status ?? existing.status,
     b.mascot_slug ?? existing.mascot_slug,
@@ -4558,7 +4669,7 @@ app.patch('/api/admin/products/:id', requirePermission('products'), async (req: 
   );
   logAudit(req.authUser!.userId, req.authUser!.email, 'UPDATE_PRODUCT', 'product', id, { sku: b.sku ?? existing.sku, barcode: nextBarcode });
   scheduleSnapshotSync(db);
-  res.json({ ok: true, price_usd: resolvedPriceUsd, barcode: nextBarcode, inventory: nextProductInventory });
+  res.json({ ok: true, price_usd: resolvedPriceUsd, barcode: nextBarcode });
 });
 
 app.delete('/api/admin/products/:id', requirePermission('products'), (req: AuthedRequest, res) => {
@@ -8558,11 +8669,11 @@ app.get('/api/recommendations/personalized', (req: AuthedRequest, res) => {
 });
 
 // ============================================================================
-// 4. ADMIN INVENTORY MANAGEMENT & STOCK LOGS
+// 4. ADMIN INVENTORY MANAGEMENT, VARIANT STOCK & REAL-TIME OPS ANALYTICS
 // ============================================================================
 app.get('/api/admin/inventory/overview', requirePermission('products'), (_req, res) => {
   const products = db
-    .prepare('SELECT id, slug, sku, name_vi, name_en, category, price_vnd, inventory, low_stock_threshold, status, image_key FROM products ORDER BY inventory ASC, id ASC')
+    .prepare('SELECT id, slug, sku, name_vi, name_en, category, sub_category, price_vnd, inventory, low_stock_threshold, status, image_key, variants_json FROM products ORDER BY inventory ASC, id ASC')
     .all() as any[];
 
   const velocityRows = db
@@ -8582,18 +8693,74 @@ app.get('/api/admin/inventory/overview', requirePermission('products'), (_req, r
   let totalStockValueVnd = 0;
   let lowStockCount = 0;
   let outOfStockCount = 0;
+  let totalVariantSkus = 0;
+  const variantAlerts: Array<{
+    productId: number;
+    productNameVi: string;
+    productNameEn: string;
+    category: string;
+    variantSku: string;
+    variantLabel: string;
+    stock: number;
+    lowStockThreshold: number;
+    priceVnd: number;
+    stockState: 'out' | 'low' | 'healthy';
+  }> = [];
 
   const items = products.map((p) => {
-    const qty = Number(p.inventory || 0);
+    let parsedVariants: any[] = [];
+    try {
+      parsedVariants = JSON.parse(p.variants_json || '[]');
+    } catch {
+      parsedVariants = [];
+    }
+    const hasVarStock = Array.isArray(parsedVariants) && parsedVariants.some((v) => typeof v?.stock === 'number');
+    const qty = hasVarStock
+      ? parsedVariants.reduce((sum, v) => sum + Math.max(0, Number(v.stock || 0)), 0)
+      : Number(p.inventory || 0);
     const threshold = Number(p.low_stock_threshold || 15);
     const sold30d = velocityMap.get(Number(p.id)) || 0;
     const dailyRate = sold30d / 30;
     const daysOfSupply = dailyRate > 0 ? Math.round(qty / dailyRate) : null;
 
+    const itemStockValue = hasVarStock
+      ? parsedVariants.reduce((sum, v) => sum + Math.max(0, Number(v.stock || 0)) * Number(v.priceVnd || p.price_vnd || 0), 0)
+      : qty * Number(p.price_vnd || 0);
+
     totalUnits += qty;
-    totalStockValueVnd += qty * Number(p.price_vnd || 0);
+    totalStockValueVnd += itemStockValue;
     if (qty <= 0) outOfStockCount += 1;
     else if (qty <= threshold) lowStockCount += 1;
+
+    const normalizedVariants = (Array.isArray(parsedVariants) ? parsedVariants : []).map((v: any) => {
+      const vStock = typeof v.stock === 'number' ? Math.max(0, v.stock) : null;
+      const vThresh = Number(v.lowStockThreshold || Math.max(5, Math.round(threshold / 2)));
+      const vState: 'out' | 'low' | 'healthy' =
+        vStock === null ? (qty <= 0 ? 'out' : qty <= threshold ? 'low' : 'healthy') : vStock <= 0 ? 'out' : vStock <= vThresh ? 'low' : 'healthy';
+      if (vStock !== null) {
+        totalVariantSkus += 1;
+        if (vState === 'out' || vState === 'low') {
+          variantAlerts.push({
+            productId: p.id,
+            productNameVi: p.name_vi,
+            productNameEn: p.name_en,
+            category: p.category,
+            variantSku: String(v.sku || p.sku),
+            variantLabel: String(v.label || ''),
+            stock: vStock,
+            lowStockThreshold: vThresh,
+            priceVnd: Number(v.priceVnd || p.price_vnd || 0),
+            stockState: vState,
+          });
+        }
+      }
+      return {
+        ...v,
+        stock: vStock,
+        lowStockThreshold: vThresh,
+        stockState: vState,
+      };
+    });
 
     return {
       ...p,
@@ -8601,23 +8768,27 @@ app.get('/api/admin/inventory/overview', requirePermission('products'), (_req, r
       low_stock_threshold: threshold,
       sold30d,
       daysOfSupply,
+      stockValueVnd: itemStockValue,
       stockState: qty <= 0 ? 'out' : qty <= threshold ? 'low' : 'healthy',
+      variants: normalizedVariants,
     };
   });
 
   const logs = db
-    .prepare('SELECT * FROM inventory_logs ORDER BY id DESC LIMIT 60')
+    .prepare('SELECT * FROM inventory_logs ORDER BY id DESC LIMIT 100')
     .all();
 
   res.json({
     kpis: {
       totalSkus: products.length,
+      totalVariantSkus,
       totalUnits,
       totalStockValueVnd,
       lowStockCount,
       outOfStockCount,
     },
     items,
+    variantAlerts,
     logs,
   });
 });
@@ -8625,9 +8796,100 @@ app.get('/api/admin/inventory/overview', requirePermission('products'), (_req, r
 app.post('/api/admin/inventory/adjust', requirePermission('products'), (req: AuthedRequest, res) => {
   const b = req.body || {};
   const productId = Number(b.productId);
-  const product = db.prepare('SELECT id, sku, name_vi, inventory, low_stock_threshold, status FROM products WHERE id = ?').get(productId) as any;
+  const variantSku = String(b.variantSku || '').trim();
+  const product = db
+    .prepare('SELECT id, sku, name_vi, inventory, low_stock_threshold, status, variants_json FROM products WHERE id = ?')
+    .get(productId) as any;
   if (!product) {
     res.status(404).json({ error: 'Không tìm thấy sản phẩm.' });
+    return;
+  }
+
+  let variants: any[] = [];
+  try {
+    variants = JSON.parse(product.variants_json || '[]');
+  } catch {
+    variants = [];
+  }
+
+  const note = String(b.note || '').trim().slice(0, 240);
+  const varIdx = variantSku
+    ? variants.findIndex((v: any) => String(v?.sku || '').trim().toUpperCase() === variantSku.toUpperCase())
+    : -1;
+
+  if (variantSku && varIdx >= 0) {
+    const targetVar = variants[varIdx];
+    const prevVarQty = Math.max(0, Number(targetVar.stock ?? 0));
+    let nextVarQty = prevVarQty;
+    if (b.exactQty !== undefined && b.exactQty !== '') {
+      nextVarQty = Math.max(0, Math.round(Number(b.exactQty)));
+    } else {
+      const delta = Math.round(Number(b.delta || 0));
+      nextVarQty = Math.max(0, prevVarQty + delta);
+    }
+    const actualDelta = nextVarQty - prevVarQty;
+    const nextVarThreshold =
+      b.lowStockThreshold !== undefined && b.lowStockThreshold !== ''
+        ? Math.max(1, Math.min(5000, Math.round(Number(b.lowStockThreshold))))
+        : Number(targetVar.lowStockThreshold || 6);
+    const reason = ['restock', 'audit_adjust', 'damaged', 'order_deduct', 'order_cancel_restock'].includes(String(b.reason || ''))
+      ? String(b.reason)
+      : actualDelta >= 0
+        ? 'restock'
+        : 'audit_adjust';
+
+    variants[varIdx] = {
+      ...targetVar,
+      stock: nextVarQty,
+      lowStockThreshold: nextVarThreshold,
+      status: nextVarQty > 0 ? 'active' : 'out_of_stock',
+    };
+    const nextTotalInventory = variants.reduce((sum: number, v: any) => sum + Math.max(0, Number(v.stock ?? 0)), 0);
+    let nextStatus = product.status;
+    if (nextTotalInventory === 0 && product.status === 'active') nextStatus = 'out_of_stock';
+    else if (nextTotalInventory > 0 && product.status === 'out_of_stock') nextStatus = 'active';
+
+    db.prepare('UPDATE products SET variants_json = ?, inventory = ?, status = ? WHERE id = ?').run(
+      JSON.stringify(variants),
+      nextTotalInventory,
+      nextStatus,
+      productId
+    );
+
+    if (actualDelta !== 0 || note) {
+      db.prepare(`
+        INSERT INTO inventory_logs (product_id, sku, product_name, delta, previous_qty, new_qty, reason, note, actor_email)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        product.id,
+        targetVar.sku || product.sku,
+        `${product.name_vi} (${targetVar.label || variantSku})`,
+        actualDelta,
+        prevVarQty,
+        nextVarQty,
+        reason,
+        note || `Điều chỉnh tồn kho biến thể ${variantSku}`,
+        req.authUser!.email
+      );
+    }
+
+    logAudit(req.authUser!.userId, req.authUser!.email, 'ADJUST_VARIANT_INVENTORY', 'product', productId, {
+      sku: targetVar.sku,
+      prevQty: prevVarQty,
+      nextQty: nextVarQty,
+      delta: actualDelta,
+      reason,
+    });
+    scheduleSnapshotSync(db);
+
+    res.json({
+      ok: true,
+      variantSku: targetVar.sku,
+      variantStock: nextVarQty,
+      inventory: nextTotalInventory,
+      low_stock_threshold: nextVarThreshold,
+      status: nextStatus,
+    });
     return;
   }
 
@@ -8649,16 +8911,27 @@ app.post('/api/admin/inventory/adjust', requirePermission('products'), (req: Aut
     : actualDelta >= 0
       ? 'restock'
       : 'audit_adjust';
-  const note = String(b.note || '').trim().slice(0, 240);
 
   let nextStatus = product.status;
   if (nextQty === 0 && product.status === 'active') nextStatus = 'out_of_stock';
   else if (nextQty > 0 && product.status === 'out_of_stock') nextStatus = 'active';
 
-  db.prepare('UPDATE products SET inventory = ?, low_stock_threshold = ?, status = ? WHERE id = ?').run(
+  // If product has variant-level stock and admin adjusted total product stock directly, apply delta to first variant
+  let nextVariantsJson = product.variants_json;
+  if (Array.isArray(variants) && variants.length > 0 && typeof variants[0]?.stock === 'number' && actualDelta !== 0) {
+    variants[0] = {
+      ...variants[0],
+      stock: Math.max(0, Number(variants[0].stock || 0) + actualDelta),
+    };
+    nextQty = variants.reduce((sum: number, v: any) => sum + Math.max(0, Number(v.stock ?? 0)), 0);
+    nextVariantsJson = JSON.stringify(variants);
+  }
+
+  db.prepare('UPDATE products SET inventory = ?, low_stock_threshold = ?, status = ?, variants_json = ? WHERE id = ?').run(
     nextQty,
     nextThreshold,
     nextStatus,
+    nextVariantsJson,
     productId
   );
 
@@ -8677,44 +8950,504 @@ app.post('/api/admin/inventory/adjust', requirePermission('products'), (req: Aut
     reason,
   });
   scheduleSnapshotSync(db);
-  broadcastOpsRealtimeEvent('product_adjusted', {
-    productId,
-    sku: product.sku,
-    delta: actualDelta,
-    newQty: nextQty,
-  });
 
   res.json({ ok: true, inventory: nextQty, low_stock_threshold: nextThreshold, status: nextStatus });
 });
 
 app.post('/api/admin/inventory/bulk-restock', requirePermission('products'), (req: AuthedRequest, res) => {
   const addQty = Math.max(5, Math.min(2000, Math.round(Number(req.body?.addQty || 50))));
-  const lowItems = db
-    .prepare("SELECT id, sku, name_vi, inventory, status FROM products WHERE status IN ('active', 'out_of_stock') AND inventory <= low_stock_threshold")
+  const allProducts = db
+    .prepare("SELECT id, sku, name_vi, inventory, low_stock_threshold, status, variants_json FROM products WHERE status IN ('active', 'out_of_stock')")
     .all() as any[];
 
+  let restockedCount = 0;
+
   const tx = db.transaction(() => {
-    for (const p of lowItems) {
-      const prev = Number(p.inventory || 0);
-      const next = prev + addQty;
-      db.prepare("UPDATE products SET inventory = ?, status = CASE WHEN status = 'out_of_stock' THEN 'active' ELSE status END WHERE id = ?").run(
-        next,
-        p.id
-      );
-      db.prepare(`
-        INSERT INTO inventory_logs (product_id, sku, product_name, delta, previous_qty, new_qty, reason, note, actor_email)
-        VALUES (?, ?, ?, ?, ?, ?, 'restock', ?, ?)
-      `).run(p.id, p.sku, p.name_vi, addQty, prev, next, `Nhập kho hàng loạt (+${addQty}) cho SKU sắp hết`, req.authUser!.email);
+    for (const p of allProducts) {
+      let variants: any[] = [];
+      try {
+        variants = JSON.parse(p.variants_json || '[]');
+      } catch {
+        variants = [];
+      }
+      const hasVarStock = Array.isArray(variants) && variants.some((v) => typeof v?.stock === 'number');
+      if (hasVarStock) {
+        let changed = false;
+        for (let i = 0; i < variants.length; i += 1) {
+          const v = variants[i];
+          const vStock = Math.max(0, Number(v.stock || 0));
+          const vThresh = Number(v.lowStockThreshold || 6);
+          if (vStock <= vThresh) {
+            const nextV = vStock + addQty;
+            variants[i] = { ...v, stock: nextV, status: 'active' };
+            changed = true;
+            restockedCount += 1;
+            db.prepare(`
+              INSERT INTO inventory_logs (product_id, sku, product_name, delta, previous_qty, new_qty, reason, note, actor_email)
+              VALUES (?, ?, ?, ?, ?, ?, 'restock', ?, ?)
+            `).run(p.id, v.sku || p.sku, `${p.name_vi} (${v.label || ''})`, addQty, vStock, nextV, `Nhập kho hàng loạt (+${addQty}) cho biến thể sắp hết`, req.authUser!.email);
+          }
+        }
+        if (changed) {
+          const totalInv = variants.reduce((s, v) => s + Math.max(0, Number(v.stock || 0)), 0);
+          db.prepare("UPDATE products SET variants_json = ?, inventory = ?, status = 'active' WHERE id = ?").run(
+            JSON.stringify(variants),
+            totalInv,
+            p.id
+          );
+        }
+      } else if (Number(p.inventory || 0) <= Number(p.low_stock_threshold || 15)) {
+        const prev = Number(p.inventory || 0);
+        const next = prev + addQty;
+        restockedCount += 1;
+        db.prepare("UPDATE products SET inventory = ?, status = CASE WHEN status = 'out_of_stock' THEN 'active' ELSE status END WHERE id = ?").run(
+          next,
+          p.id
+        );
+        db.prepare(`
+          INSERT INTO inventory_logs (product_id, sku, product_name, delta, previous_qty, new_qty, reason, note, actor_email)
+          VALUES (?, ?, ?, ?, ?, ?, 'restock', ?, ?)
+        `).run(p.id, p.sku, p.name_vi, addQty, prev, next, `Nhập kho hàng loạt (+${addQty}) cho SKU sắp hết`, req.authUser!.email);
+      }
     }
   });
   tx();
 
   logAudit(req.authUser!.userId, req.authUser!.email, 'BULK_RESTOCK_INVENTORY', 'products', 'low_stock', {
-    restockedSkus: lowItems.length,
+    restockedSkus: restockedCount,
     addQty,
   });
   scheduleSnapshotSync(db);
-  res.json({ ok: true, restockedCount: lowItems.length, addQty });
+  res.json({ ok: true, restockedCount, addQty });
+});
+
+// ================= BACK-IN-STOCK RESTOCK ALERTS =================
+app.post('/api/restock-alerts', (req: AuthedRequest, res) => {
+  const b = req.body || {};
+  const productId = Number(b.productId || 0);
+  const sku = String(b.sku || '').trim().slice(0, 80);
+  const variantLabel = String(b.variantLabel || '').trim().slice(0, 120);
+  const email = String(b.email || req.authUser?.email || '').trim().toLowerCase().slice(0, 140);
+  const phone = String(b.phone || '').trim().slice(0, 32);
+
+  if (!email && !phone) {
+    return res.status(400).json({ error: 'Vui lòng nhập Email hoặc Số điện thoại nhận thông báo.' });
+  }
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(400).json({ error: 'Địa chỉ email không hợp lệ.' });
+  }
+
+  const productSlug = String(b.productSlug || '').trim().slice(0, 120);
+  const product = productId
+    ? (db.prepare('SELECT id, slug, sku, name_vi FROM products WHERE id = ?').get(productId) as any)
+    : productSlug
+      ? (db.prepare('SELECT id, slug, sku, name_vi FROM products WHERE slug = ?').get(productSlug) as any)
+      : (db.prepare('SELECT id, slug, sku, name_vi FROM products WHERE sku = ? OR variants_json LIKE ? LIMIT 1').get(sku, `%${sku}%`) as any);
+  if (!product) {
+    return res.status(404).json({ error: 'Không tìm thấy sản phẩm.' });
+  }
+
+  const resolvedSku = sku || product.sku;
+  const existing = db
+    .prepare(`
+      SELECT id FROM restock_alerts
+      WHERE product_id = ? AND sku = ? AND status = 'pending'
+        AND ((contact_email != '' AND contact_email = ?) OR (contact_phone != '' AND contact_phone = ?))
+      LIMIT 1
+    `)
+    .get(product.id, resolvedSku, email, phone) as { id: number } | undefined;
+
+  if (existing) {
+    return res.json({
+      ok: true,
+      alreadyRegistered: true,
+      alertId: existing.id,
+      message: 'Bạn đã đăng ký nhận thông báo cho sản phẩm này rồi.',
+    });
+  }
+
+  const info = db
+    .prepare(`
+      INSERT INTO restock_alerts (product_id, product_slug, sku, variant_label, product_name, contact_email, contact_phone, user_id, status)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')
+    `)
+    .run(
+      product.id,
+      product.slug,
+      resolvedSku,
+      variantLabel,
+      product.name_vi,
+      email,
+      phone,
+      req.authUser?.userId || null
+    );
+
+  res.status(201).json({
+    ok: true,
+    alertId: Number(info.lastInsertRowid),
+    message: 'Đã đăng ký! ROAR sẽ báo ngay khi có mẻ hàng mới về kho.',
+  });
+});
+
+app.get('/api/admin/restock-alerts', requirePermission('overview'), (req, res) => {
+  const status = String(req.query.status || 'all');
+  const rows =
+    status === 'pending' || status === 'notified'
+      ? db
+          .prepare(`
+            SELECT a.*, p.inventory as current_inventory, p.status as product_status
+            FROM restock_alerts a
+            LEFT JOIN products p ON p.id = a.product_id
+            WHERE a.status = ?
+            ORDER BY a.created_at DESC
+            LIMIT 200
+          `)
+          .all(status)
+      : db
+          .prepare(`
+            SELECT a.*, p.inventory as current_inventory, p.status as product_status
+            FROM restock_alerts a
+            LEFT JOIN products p ON p.id = a.product_id
+            ORDER BY CASE WHEN a.status = 'pending' THEN 0 ELSE 1 END, a.created_at DESC
+            LIMIT 200
+          `)
+          .all();
+  res.json({ alerts: rows });
+});
+
+app.post('/api/admin/restock-alerts/:id/notify', requirePermission('products'), (req: AuthedRequest, res) => {
+  const id = Number(req.params.id);
+  const alert = db.prepare('SELECT * FROM restock_alerts WHERE id = ?').get(id) as any;
+  if (!alert) return res.status(404).json({ error: 'Không tìm thấy đăng ký thông báo.' });
+
+  db.prepare("UPDATE restock_alerts SET status = 'notified', notified_at = datetime('now') WHERE id = ?").run(id);
+
+  if (alert.user_id) {
+    db.prepare(`
+      INSERT INTO user_notifications (user_id, title_vi, title_en, message_vi, message_en, type, link_url)
+      VALUES (?, ?, ?, ?, ?, 'restock', ?)
+    `).run(
+      alert.user_id,
+      `Đã có hàng trở lại: ${alert.product_name}`,
+      `Back in Stock: ${alert.product_name}`,
+      `${alert.product_name}${alert.variant_label ? ` (${alert.variant_label})` : ''} vừa được nhập kho mới tại ROAR COFFEE®. Đặt ngay trước khi hết mẻ!`,
+      `${alert.product_name}${alert.variant_label ? ` (${alert.variant_label})` : ''} is freshly restocked at ROAR COFFEE®. Order now!`,
+      `/product/${alert.product_slug}`
+    );
+  }
+
+  logAudit(req.authUser!.userId, req.authUser!.email, 'NOTIFY_RESTOCK_ALERT', 'restock_alerts', String(id), {
+    sku: alert.sku,
+    contact: alert.contact_email || alert.contact_phone,
+  });
+  res.json({ ok: true });
+});
+
+app.get('/api/admin/ops/analytics', requirePermission('overview'), (req, res) => {
+  const preset = String(req.query.preset || '30d');
+  const granularity = ['day', 'week', 'month'].includes(String(req.query.granularity || ''))
+    ? (String(req.query.granularity) as 'day' | 'week' | 'month')
+    : 'day';
+  const now = new Date();
+  const todayStr = now.toISOString().slice(0, 10);
+
+  let fromStr = String(req.query.from || '').slice(0, 10);
+  let toStr = String(req.query.to || '').slice(0, 10);
+
+  const isoDaysAgo = (days: number) => {
+    const d = new Date(now.getTime() - days * 86400000);
+    return d.toISOString().slice(0, 10);
+  };
+
+  if (preset === 'today') {
+    fromStr = todayStr;
+    toStr = todayStr;
+  } else if (preset === '7d') {
+    fromStr = isoDaysAgo(6);
+    toStr = todayStr;
+  } else if (preset === '30d') {
+    fromStr = isoDaysAgo(29);
+    toStr = todayStr;
+  } else if (preset === 'month') {
+    fromStr = `${todayStr.slice(0, 8)}01`;
+    toStr = todayStr;
+  } else if (preset === 'quarter') {
+    const qStartMonth = Math.floor(now.getUTCMonth() / 3) * 3;
+    const d = new Date(Date.UTC(now.getUTCFullYear(), qStartMonth, 1));
+    fromStr = d.toISOString().slice(0, 10);
+    toStr = todayStr;
+  } else {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(fromStr)) fromStr = isoDaysAgo(29);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(toStr)) toStr = todayStr;
+    if (fromStr > toStr) {
+      const tmp = fromStr;
+      fromStr = toStr;
+      toStr = tmp;
+    }
+  }
+
+  const ordersInRange = db
+    .prepare(`
+      SELECT id, order_number, customer_name, customer_email, customer_phone,
+             subtotal, shipping_fee, discount_amount, total,
+             payment_method, payment_status, order_status, created_at
+      FROM orders
+      WHERE date(created_at) >= ? AND date(created_at) <= ?
+      ORDER BY created_at DESC, id DESC
+    `)
+    .all(fromStr, toStr) as any[];
+
+  const validOrders = ordersInRange.filter((o) => o.order_status !== 'Cancelled' && o.order_status !== 'Returned');
+  const periodRevenue = validOrders.reduce((s, o) => s + Number(o.total || 0), 0);
+  const periodOrders = validOrders.length;
+  const periodAov = periodOrders > 0 ? Math.round(periodRevenue / periodOrders) : 0;
+
+  // Quick KPI snapshots (Today / 7d / 30d)
+  const quickKpi = (startDate: string) => {
+    const row = db
+      .prepare(`
+        SELECT COALESCE(SUM(total), 0) as revenue, COUNT(*) as orders
+        FROM orders
+        WHERE order_status NOT IN ('Cancelled', 'Returned') AND date(created_at) >= ?
+      `)
+      .get(startDate) as { revenue: number; orders: number };
+    return { revenue: Number(row?.revenue || 0), orders: Number(row?.orders || 0) };
+  };
+
+  // Time series bucket aggregation
+  const seriesMap = new Map<string, { bucket: string; label: string; revenue: number; orders: number }>();
+  const formatBucket = (dateStr: string) => {
+    const d = dateStr.slice(0, 10);
+    if (granularity === 'month') return { bucket: d.slice(0, 7), label: d.slice(0, 7) };
+    if (granularity === 'week') {
+      const dt = new Date(`${d}T00:00:00Z`);
+      const day = dt.getUTCDay() || 7;
+      dt.setUTCDate(dt.getUTCDate() - day + 1);
+      const wk = dt.toISOString().slice(0, 10);
+      return { bucket: wk, label: `Tuần ${wk.slice(5)}` };
+    }
+    return { bucket: d, label: d.slice(5) };
+  };
+
+  // Pre-seed daily buckets for smooth Recharts rendering when granularity === 'day' and span <= 45 days
+  const startMs = new Date(`${fromStr}T00:00:00Z`).getTime();
+  const endMs = new Date(`${toStr}T00:00:00Z`).getTime();
+  const spanDays = Math.max(0, Math.round((endMs - startMs) / 86400000));
+  if (granularity === 'day' && spanDays <= 45) {
+    for (let i = 0; i <= spanDays; i += 1) {
+      const d = new Date(startMs + i * 86400000).toISOString().slice(0, 10);
+      const { bucket, label } = formatBucket(d);
+      seriesMap.set(bucket, { bucket, label, revenue: 0, orders: 0 });
+    }
+  }
+  for (const o of validOrders) {
+    const { bucket, label } = formatBucket(String(o.created_at || todayStr));
+    const entry = seriesMap.get(bucket) || { bucket, label, revenue: 0, orders: 0 };
+    entry.revenue += Number(o.total || 0);
+    entry.orders += 1;
+    seriesMap.set(bucket, entry);
+  }
+  const timeSeries = Array.from(seriesMap.values()).sort((a, b) => a.bucket.localeCompare(b.bucket));
+
+  // Category revenue & top-selling products/variants in selected range
+  const orderItemsRows = db
+    .prepare(`
+      SELECT oi.product_id, oi.sku, oi.name_vi, oi.name_en, oi.variant_label,
+             oi.quantity, oi.line_total_vnd, p.category, p.sub_category
+      FROM order_items oi
+      JOIN orders o ON o.id = oi.order_id
+      LEFT JOIN products p ON p.id = oi.product_id
+      WHERE o.order_status NOT IN ('Cancelled', 'Returned')
+        AND date(o.created_at) >= ? AND date(o.created_at) <= ?
+    `)
+    .all(fromStr, toStr) as any[];
+
+  const CATEGORY_LABELS: Record<string, { vi: string; en: string }> = {
+    roasted: { vi: 'Cà phê Rang xay', en: 'Roasted Ground' },
+    roasted_beans: { vi: 'Cà phê Hạt rang', en: 'Whole Beans' },
+    drip_bag: { vi: 'Cà phê Phin giấy', en: 'Drip Bag Coffee' },
+    instant: { vi: 'Cà phê Hòa tan', en: 'Instant Coffee' },
+    green_bean: { vi: 'Cà phê Nhân xanh', en: 'Green Beans' },
+    pepper: { vi: 'Tiêu Tây Nguyên', en: 'Highland Pepper' },
+    nuts_snacks_cacao: { vi: 'Hạt, Đồ ăn nhẹ & Cacao', en: 'Nuts, Snacks & Cacao' },
+    gift_voucher: { vi: 'Quà tặng & Voucher', en: 'Gifts & Vouchers' },
+  };
+
+  const catMap = new Map<string, { category: string; labelVi: string; labelEn: string; revenue: number; units: number }>();
+  for (const key of Object.keys(CATEGORY_LABELS)) {
+    catMap.set(key, {
+      category: key,
+      labelVi: CATEGORY_LABELS[key].vi,
+      labelEn: CATEGORY_LABELS[key].en,
+      revenue: 0,
+      units: 0,
+    });
+  }
+  const topProdMap = new Map<string, { sku: string; nameVi: string; nameEn: string; variantLabel: string; category: string; units: number; revenue: number }>();
+
+  for (const row of orderItemsRows) {
+    const cat = String(row.category || 'roasted');
+    const cEntry = catMap.get(cat) || {
+      category: cat,
+      labelVi: CATEGORY_LABELS[cat]?.vi || cat,
+      labelEn: CATEGORY_LABELS[cat]?.en || cat,
+      revenue: 0,
+      units: 0,
+    };
+    cEntry.revenue += Number(row.line_total_vnd || 0);
+    cEntry.units += Number(row.quantity || 0);
+    catMap.set(cat, cEntry);
+
+    const topKey = `${row.sku || row.product_id}::${row.variant_label || ''}`;
+    const pEntry = topProdMap.get(topKey) || {
+      sku: String(row.sku || ''),
+      nameVi: String(row.name_vi || ''),
+      nameEn: String(row.name_en || ''),
+      variantLabel: String(row.variant_label || ''),
+      category: cat,
+      units: 0,
+      revenue: 0,
+    };
+    pEntry.units += Number(row.quantity || 0);
+    pEntry.revenue += Number(row.line_total_vnd || 0);
+    topProdMap.set(topKey, pEntry);
+  }
+
+  const categoryBreakdown = Array.from(catMap.values()).sort((a, b) => b.revenue - a.revenue);
+  const topProducts = Array.from(topProdMap.values())
+    .sort((a, b) => b.revenue - a.revenue || b.units - a.units)
+    .slice(0, 10);
+
+  // Live Inventory & Stock Health (product + variant SKUs)
+  const products = db
+    .prepare('SELECT id, slug, sku, name_vi, name_en, category, sub_category, price_vnd, inventory, low_stock_threshold, status, variants_json FROM products ORDER BY id ASC')
+    .all() as any[];
+
+  let totalStockUnits = 0;
+  let totalStockValueVnd = 0;
+  let healthySkus = 0;
+  let lowStockSkus = 0;
+  let outOfStockSkus = 0;
+
+  const skuStockRows: Array<{
+    productId: number;
+    sku: string;
+    variantSku: string | null;
+    nameVi: string;
+    nameEn: string;
+    variantLabel: string;
+    category: string;
+    subCategory: string;
+    priceVnd: number;
+    stock: number;
+    lowStockThreshold: number;
+    stockValueVnd: number;
+    stockState: 'healthy' | 'low' | 'out';
+  }> = [];
+
+  for (const p of products) {
+    let variants: any[] = [];
+    try {
+      variants = JSON.parse(p.variants_json || '[]');
+    } catch {
+      variants = [];
+    }
+    const hasVarStock = Array.isArray(variants) && variants.some((v) => typeof v?.stock === 'number');
+    if (hasVarStock) {
+      for (const v of variants) {
+        const st = Math.max(0, Number(v.stock ?? 0));
+        const th = Number(v.lowStockThreshold || Math.max(5, Math.round(Number(p.low_stock_threshold || 15) / 2)));
+        const price = Number(v.priceVnd || p.price_vnd || 0);
+        const val = st * price;
+        const state: 'healthy' | 'low' | 'out' = st <= 0 ? 'out' : st <= th ? 'low' : 'healthy';
+        totalStockUnits += st;
+        totalStockValueVnd += val;
+        if (state === 'out') outOfStockSkus += 1;
+        else if (state === 'low') lowStockSkus += 1;
+        else healthySkus += 1;
+        skuStockRows.push({
+          productId: p.id,
+          sku: p.sku,
+          variantSku: String(v.sku || p.sku),
+          nameVi: p.name_vi,
+          nameEn: p.name_en,
+          variantLabel: String(v.label || ''),
+          category: p.category,
+          subCategory: p.sub_category || '',
+          priceVnd: price,
+          stock: st,
+          lowStockThreshold: th,
+          stockValueVnd: val,
+          stockState: state,
+        });
+      }
+    } else {
+      const st = Math.max(0, Number(p.inventory || 0));
+      const th = Number(p.low_stock_threshold || 15);
+      const price = Number(p.price_vnd || 0);
+      const val = st * price;
+      const state: 'healthy' | 'low' | 'out' = st <= 0 ? 'out' : st <= th ? 'low' : 'healthy';
+      totalStockUnits += st;
+      totalStockValueVnd += val;
+      if (state === 'out') outOfStockSkus += 1;
+      else if (state === 'low') lowStockSkus += 1;
+      else healthySkus += 1;
+      skuStockRows.push({
+        productId: p.id,
+        sku: p.sku,
+        variantSku: null,
+        nameVi: p.name_vi,
+        nameEn: p.name_en,
+        variantLabel: 'Mặc định',
+        category: p.category,
+        subCategory: p.sub_category || '',
+        priceVnd: price,
+        stock: st,
+        lowStockThreshold: th,
+        stockValueVnd: val,
+        stockState: state,
+      });
+    }
+  }
+
+  const lowStockAlerts = skuStockRows
+    .filter((r) => r.stockState === 'out' || r.stockState === 'low')
+    .sort((a, b) => a.stock - b.stock);
+
+  const inventoryLogs = db
+    .prepare('SELECT * FROM inventory_logs ORDER BY id DESC LIMIT 150')
+    .all();
+
+  res.json({
+    generatedAt: new Date().toISOString(),
+    range: { preset, from: fromStr, to: toStr, granularity },
+    kpis: {
+      periodRevenue,
+      periodOrders,
+      periodAov,
+      today: quickKpi(todayStr),
+      last7d: quickKpi(isoDaysAgo(6)),
+      last30d: quickKpi(isoDaysAgo(29)),
+      totalStockUnits,
+      totalStockValueVnd,
+      totalTrackedSkus: skuStockRows.length,
+      healthySkus,
+      lowStockSkus,
+      outOfStockSkus,
+    },
+    timeSeries,
+    categoryBreakdown,
+    topProducts,
+    stockHealth: [
+      { key: 'healthy', labelVi: 'An toàn', labelEn: 'Healthy', count: healthySkus },
+      { key: 'low', labelVi: 'Sắp hết', labelEn: 'Low Stock', count: lowStockSkus },
+      { key: 'out', labelVi: 'Hết hàng', labelEn: 'Out of Stock', count: outOfStockSkus },
+    ],
+    lowStockAlerts,
+    skuStockRows,
+    orders: ordersInRange,
+    inventoryLogs,
+  });
 });
 
 // ============================================================================
@@ -9194,6 +9927,7 @@ app.post('/api/admin/crm/run-all', requirePermission('customers'), (req: AuthedR
 // ---------- COFFEE SUBSCRIPTIONS (GIAO CÀ PHÊ ĐỊNH KỲ) ----------
 function computeSubscriptionDiscount(frequencyDays: number): number {
   if (frequencyDays <= 14) return 15;
+  if (frequencyDays <= 15) return 13;
   if (frequencyDays <= 30) return 12;
   return 10;
 }
@@ -9222,15 +9956,17 @@ app.post('/api/subscriptions', requireAuth, (req: AuthedRequest, res) => {
     res.status(404).json({ error: 'Không tìm thấy sản phẩm để đăng ký giao định kỳ.' });
     return;
   }
-  const freq = [14, 30, 45].includes(Number(frequencyDays)) ? Number(frequencyDays) : 30;
+  const freq = [14, 15, 30, 45].includes(Number(frequencyDays)) ? Number(frequencyDays) : 30;
   const qty = Math.max(1, Math.min(20, Math.round(Number(quantity || 1))));
   const discountPct = computeSubscriptionDiscount(freq);
   const variants = JSON.parse(product.variants_json || '[]') as Array<{ label: string; priceVnd: number }>;
   const matchedVariant = variants.find((v) => v.label === variantLabel) || variants[0];
   const unitPriceVnd = Number(matchedVariant?.priceVnd || product.price_vnd || 0);
-  const cleanGrind = ['whole_bean', 'phin', 'espresso', 'pourover', 'coldbrew'].includes(String(grindType))
+  const cleanGrind = ['whole_bean', 'phin', 'espresso', 'pourover', 'coldbrew', 'standard_pack'].includes(String(grindType))
     ? String(grindType)
-    : 'whole_bean';
+    : product.category === 'roasted' || product.category === 'roasted_beans'
+      ? 'whole_bean'
+      : 'standard_pack';
   const nextDate = addDaysIso(2);
 
   const info = db
@@ -9318,11 +10054,11 @@ app.patch('/api/subscriptions/:id', requireAuth, (req: AuthedRequest, res) => {
   if (['active', 'paused', 'cancelled'].includes(String(status))) {
     nextStatus = String(status);
   }
-  if ([14, 30, 45].includes(Number(frequencyDays))) {
+  if ([14, 15, 30, 45].includes(Number(frequencyDays))) {
     nextFreq = Number(frequencyDays);
     nextDiscount = computeSubscriptionDiscount(nextFreq);
   }
-  if (['whole_bean', 'phin', 'espresso', 'pourover', 'coldbrew'].includes(String(grindType))) {
+  if (['whole_bean', 'phin', 'espresso', 'pourover', 'coldbrew', 'standard_pack'].includes(String(grindType))) {
     nextGrind = String(grindType);
   }
   if (quantity !== undefined) {
@@ -9867,8 +10603,414 @@ registerOpsPosRoutes(app, db, {
   createUserNotification,
   scheduleSnapshotSync,
 });
-registerRealtimeInventoryRevenueRoutes(app, db, {
+registerCommunityRoutes(app, db, {
+  requireAuth,
+  createUserNotification,
   scheduleSnapshotSync,
+});
+registerEngagementRoutes(app, db, {
+  requireAuth,
+  createUserNotification,
+  scheduleSnapshotSync,
+});
+registerRoarGiftRoutes(app, db, {
+  requireAuth,
+  requirePermission,
+});
+
+// ---------- DAILY QUESTS & 6-SLOT COFFEE STAMP PASSPORT ----------
+const DAILY_QUEST_CATALOG = [
+  {
+    key: 'play_game',
+    points: 10,
+    titleVi: 'Chơi 1 ván game tại ROAR Play & Win',
+    titleEn: 'Play 1 round at ROAR Play & Win',
+    descVi: 'Trải nghiệm bất kỳ trò chơi nào trong 74 game ROAR để nhận điểm & dấu hộ chiếu.',
+    descEn: 'Enjoy any of our 74 ROAR games to earn points & a passport stamp.',
+    ctaPath: '/play',
+  },
+  {
+    key: 'explore_nuts',
+    points: 10,
+    titleVi: 'Khám phá Hạt, Đồ ăn nhẹ & Cacao',
+    titleEn: 'Explore Nuts, Snacks & Cacao',
+    descVi: 'Ghé gian hàng Hạt điều, Mắc ca, Granola & Cacao nguyên chất Tây Nguyên.',
+    descEn: 'Browse roasted cashews, macadamias, granola & pure highland cacao.',
+    ctaPath: '/coffee/hat-do-an-nhe-cacao',
+  },
+  {
+    key: 'build_combo',
+    points: 10,
+    titleVi: 'Phối 1 Combo Quà Tặng Tiết Kiệm',
+    titleEn: 'Explore Combo & Gift Box Builder',
+    descVi: 'Thử ghép cặp Cà phê × Hạt & tạo Thiệp điện tử miễn phí.',
+    descEn: 'Pair Coffee × Nuts & preview a custom Digital Greeting Card.',
+    ctaPath: '/combo-tiet-kiem',
+  },
+  {
+    key: 'share_roar',
+    points: 10,
+    titleVi: 'Chia sẻ ROAR COFFEE® hoặc Phòng Đấu QR',
+    titleEn: 'Share ROAR COFFEE® or Live Cafe Arena',
+    descVi: 'Sao chép link mời bạn bè thưởng thức cà phê & thi đấu bảng xếp hạng.',
+    descEn: 'Copy a share link to invite friends to ROAR Coffee & Live Arena.',
+    ctaPath: '/cafe-arena',
+  },
+] as const;
+
+const ALLOWED_QUEST_KEYS = new Set<string>(DAILY_QUEST_CATALOG.map((q) => q.key));
+
+function ensurePassportState(userId: number) {
+  db.prepare(`
+    INSERT OR IGNORE INTO quest_passport_state (user_id, stamps, cycle_count, mid_claimed_cycle, last_voucher_code)
+    VALUES (?, 0, 0, 0, '')
+  `).run(userId);
+  return db.prepare('SELECT * FROM quest_passport_state WHERE user_id = ?').get(userId) as {
+    user_id: number;
+    stamps: number;
+    cycle_count: number;
+    mid_claimed_cycle: number;
+    last_voucher_code: string;
+    updated_at: string;
+  };
+}
+
+app.get('/api/quests/status', requireAuth, (req: AuthedRequest, res) => {
+  const userId = req.authUser!.userId;
+  const today = getVietnamDateStr();
+  const doneRows = db
+    .prepare('SELECT quest_key, points_awarded, created_at FROM daily_quest_completions WHERE user_id = ? AND quest_date = ?')
+    .all(userId, today) as Array<{ quest_key: string; points_awarded: number; created_at: string }>;
+  const doneSet = new Set(doneRows.map((r) => r.quest_key));
+  const passport = ensurePassportState(userId);
+  const currentCycle = Number(passport.cycle_count || 0) + 1;
+
+  res.json({
+    ok: true,
+    today,
+    quests: DAILY_QUEST_CATALOG.map((q) => ({
+      ...q,
+      completed: doneSet.has(q.key),
+    })),
+    completedToday: doneSet.size,
+    totalQuests: DAILY_QUEST_CATALOG.length,
+    passport: {
+      stamps: Number(passport.stamps || 0),
+      maxStamps: 6,
+      cycleCount: Number(passport.cycle_count || 0),
+      canClaimMid: Number(passport.stamps || 0) >= 3 && Number(passport.mid_claimed_cycle || 0) < currentCycle,
+      midClaimedThisCycle: Number(passport.mid_claimed_cycle || 0) >= currentCycle,
+      canClaimFull: Number(passport.stamps || 0) >= 6,
+      lastVoucherCode: passport.last_voucher_code || '',
+    },
+  });
+});
+
+app.post('/api/quests/complete', requireAuth, (req: AuthedRequest, res) => {
+  const userId = req.authUser!.userId;
+  const questKey = String(req.body?.questKey || '').trim();
+  if (!ALLOWED_QUEST_KEYS.has(questKey)) {
+    res.status(400).json({ error: 'Nhiệm vụ không hợp lệ.' });
+    return;
+  }
+  const quest = DAILY_QUEST_CATALOG.find((q) => q.key === questKey)!;
+  const today = getVietnamDateStr();
+
+  const txResult = db.transaction(() => {
+    const ins = db
+      .prepare(`
+        INSERT OR IGNORE INTO daily_quest_completions (user_id, quest_date, quest_key, points_awarded)
+        VALUES (?, ?, ?, ?)
+      `)
+      .run(userId, today, questKey, quest.points);
+
+    if (ins.changes === 0) {
+      const passport = ensurePassportState(userId);
+      return { alreadyCompleted: true, stamps: Number(passport.stamps || 0), pointsAwarded: 0 };
+    }
+
+    ensurePassportState(userId);
+    db.prepare(`
+      UPDATE quest_passport_state
+      SET stamps = stamps + 1, updated_at = datetime('now')
+      WHERE user_id = ?
+    `).run(userId);
+
+    db.prepare(`
+      INSERT INTO points_ledger (user_id, entry_type, points, description_vi, description_en, expires_at)
+      VALUES (?, 'earn_available', ?, ?, ?, datetime('now', '+365 days'))
+    `).run(
+      userId,
+      quest.points,
+      `Nhiệm vụ ngày ROAR: ${quest.titleVi} (+${quest.points} điểm & +1 dấu hộ chiếu)`,
+      `ROAR Daily Quest: ${quest.titleEn} (+${quest.points} pts & +1 stamp)`
+    );
+    syncUserTierInDb(userId);
+    const updatedPassport = ensurePassportState(userId);
+    return { alreadyCompleted: false, stamps: Number(updatedPassport.stamps || 0), pointsAwarded: quest.points };
+  })();
+
+  res.json({ ok: true, ...txResult });
+});
+
+app.post('/api/quests/claim-passport', requireAuth, (req: AuthedRequest, res) => {
+  const userId = req.authUser!.userId;
+  const tier = String(req.body?.tier || '').trim();
+  if (tier !== 'mid' && tier !== 'full') {
+    res.status(400).json({ error: 'Mốc đổi thưởng hộ chiếu không hợp lệ.' });
+    return;
+  }
+
+  try {
+    const out = db.transaction(() => {
+      const passport = ensurePassportState(userId);
+      const currentCycle = Number(passport.cycle_count || 0) + 1;
+
+      if (tier === 'mid') {
+        if (Number(passport.stamps || 0) < 3) {
+          throw new Error('Bạn cần đủ ít nhất 3 con dấu để nhận thưởng mốc 3/6.');
+        }
+        if (Number(passport.mid_claimed_cycle || 0) >= currentCycle) {
+          throw new Error('Bạn đã nhận thưởng mốc 3/6 của chu kỳ hộ chiếu này rồi.');
+        }
+        db.prepare(`
+          UPDATE quest_passport_state
+          SET mid_claimed_cycle = ?, updated_at = datetime('now')
+          WHERE user_id = ?
+        `).run(currentCycle, userId);
+
+        db.prepare(`
+          INSERT INTO points_ledger (user_id, entry_type, points, description_vi, description_en, expires_at)
+          VALUES (?, 'earn_available', 40, ?, ?, datetime('now', '+365 days'))
+        `).run(
+          userId,
+          'Thưởng Hộ chiếu ROAR mốc 3/6 con dấu (+40 điểm)',
+          'ROAR Coffee Passport 3/6 Stamp Bonus (+40 pts)'
+        );
+        syncUserTierInDb(userId);
+        return { rewardType: 'points', pointsAwarded: 40, voucherCode: '' };
+      }
+
+      if (Number(passport.stamps || 0) < 6) {
+        throw new Error('Bạn cần tích đủ 6/6 con dấu để mở khóa Voucher -15% độc quyền.');
+      }
+
+      const suffix = crypto.randomBytes(3).toString('hex').toUpperCase();
+      const voucherCode = `ROARPASS-${suffix}`;
+      const startDate = getVietnamDateStr();
+      const endDate = addDaysIso(30);
+
+      db.prepare(`
+        INSERT INTO promotions (
+          code, title_vi, title_en, description_vi, description_en,
+          promo_type, discount_type, discount_value, max_discount, min_order_value,
+          eligible_category, start_date, end_date, usage_limit, used_count,
+          per_customer_limit, combinable, member_only, min_tier, terms_vi, terms_en, active
+        ) VALUES (?, ?, ?, ?, ?, 'passport_reward', 'percent', 15, 60000, 150000, 'all', ?, ?, 1, 0, 1, 0, 1, '', ?, ?, 1)
+      `).run(
+        voucherCode,
+        'Voucher Hộ Chiếu ROAR 6/6 (-15%)',
+        'ROAR 6/6 Passport Reward (-15%)',
+        'Giảm 15% tối đa 60.000₫ cho đơn từ 150.000₫ dành riêng cho Hội viên hoàn thành 6 dấu Hộ Chiếu.',
+        '15% off up to 60,000 VND on orders from 150,000 VND for completing 6 Passport Stamps.',
+        startDate,
+        endDate,
+        'Áp dụng 1 lần duy nhất cho mọi danh mục ROAR trong vòng 30 ngày.',
+        'Single use across all ROAR categories within 30 days.'
+      );
+
+      db.prepare(`
+        UPDATE quest_passport_state
+        SET stamps = MAX(0, stamps - 6),
+            cycle_count = cycle_count + 1,
+            last_voucher_code = ?,
+            updated_at = datetime('now')
+        WHERE user_id = ?
+      `).run(voucherCode, userId);
+
+      createUserNotification(userId, {
+        titleVi: `Mở khóa Voucher Hộ Chiếu ${voucherCode} (-15%)!`,
+        titleEn: `Unlocked Passport Voucher ${voucherCode} (-15%)!`,
+        messageVi: `Chúc mừng bạn hoàn thành 6/6 con dấu ROAR! Dùng mã ${voucherCode} để giảm 15% (tối đa 60.000₫) cho đơn từ 150.000₫ trong 30 ngày.`,
+        messageEn: `Congrats on 6/6 ROAR Passport stamps! Use code ${voucherCode} for 15% off (up to 60,000 VND) within 30 days.`,
+        category: 'promo',
+        linkUrl: '/shop',
+      });
+
+      return { rewardType: 'voucher', pointsAwarded: 0, voucherCode };
+    })();
+
+    res.json({ ok: true, ...out });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || 'Không thể nhận thưởng Hộ chiếu.' });
+  }
+});
+
+// ---------- LIVE CAFE MINI-TOURNAMENT QR ARENA ----------
+const ARENA_ALLOWED_GAMES = new Set([
+  'roarsuika',
+  'roarpenalty',
+  'roarnutsort',
+  'roardarts',
+  'roarrhythmchef',
+  'neonsaber',
+  'piano',
+  'stack',
+  'flappy',
+  'billiards',
+  'runner',
+  'darts',
+]);
+
+function generateArenaRoomCode(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const bytes = crypto.randomBytes(6);
+    let code = '';
+    for (let i = 0; i < 6; i++) code += chars[bytes[i] % chars.length];
+    const exists = db.prepare('SELECT 1 FROM cafe_arena_rooms WHERE code = ?').get(code);
+    if (!exists) return code;
+  }
+  return `R${Date.now().toString(36).toUpperCase().slice(-5)}`;
+}
+
+app.get('/api/cafe-arena/rooms', (_req, res) => {
+  db.prepare("UPDATE cafe_arena_rooms SET status = 'ended' WHERE status = 'active' AND ends_at <= datetime('now')").run();
+  const rooms = db
+    .prepare(`
+      SELECT r.*,
+        (SELECT COUNT(*) FROM cafe_arena_scores s WHERE s.room_code = r.code) AS player_count,
+        (SELECT MAX(score) FROM cafe_arena_scores s WHERE s.room_code = r.code) AS top_score
+      FROM cafe_arena_rooms r
+      ORDER BY CASE r.status WHEN 'active' THEN 0 ELSE 1 END, r.id DESC
+      LIMIT 16
+    `)
+    .all();
+  res.json({ ok: true, rooms });
+});
+
+app.post('/api/cafe-arena/rooms', requireAuth, (req: AuthedRequest, res) => {
+  const {
+    title = '',
+    cafeName = 'ROAR COFFEE® Flagship',
+    gameKey = 'roarsuika',
+    durationMinutes = 15,
+    prizeTop1Vi = '1 Ly Cà Phê / Gói Hạt ROAR Miễn Phí',
+    prizeTop2Vi = 'Voucher Giảm 30% Tại Quầy',
+    prizeTop3Vi = 'Voucher Giảm 15% + 50 Điểm ROAR',
+  } = req.body || {};
+
+  const cleanGame = ARENA_ALLOWED_GAMES.has(String(gameKey).trim()) ? String(gameKey).trim() : 'roarsuika';
+  const cleanTitle = String(title || 'Giải Đấu Quán ROAR Cup').trim().slice(0, 90) || 'Giải Đấu Quán ROAR Cup';
+  const cleanCafe = String(cafeName || 'ROAR COFFEE® Flagship').trim().slice(0, 80) || 'ROAR COFFEE® Flagship';
+  const cleanDuration = Math.max(5, Math.min(180, Math.round(Number(durationMinutes || 15))));
+  const cleanP1 = String(prizeTop1Vi || '1 Ly Cà Phê / Gói Hạt ROAR Miễn Phí').trim().slice(0, 110);
+  const cleanP2 = String(prizeTop2Vi || 'Voucher Giảm 30% Tại Quầy').trim().slice(0, 110);
+  const cleanP3 = String(prizeTop3Vi || 'Voucher Giảm 15% + 50 Điểm ROAR').trim().slice(0, 110);
+
+  const hostRow = db.prepare('SELECT full_name FROM users WHERE id = ?').get(req.authUser!.userId) as any;
+  const hostName = String(hostRow?.full_name || req.authUser!.email || 'ROAR Host').slice(0, 80);
+  const code = generateArenaRoomCode();
+  const endsAtIso = new Date(Date.now() + cleanDuration * 60000).toISOString().replace('T', ' ').slice(0, 19);
+
+  db.prepare(`
+    INSERT INTO cafe_arena_rooms (
+      code, title, cafe_name, game_key, host_user_id, host_name,
+      prize_top1_vi, prize_top2_vi, prize_top3_vi, duration_minutes, status, ends_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)
+  `).run(code, cleanTitle, cleanCafe, cleanGame, req.authUser!.userId, hostName, cleanP1, cleanP2, cleanP3, cleanDuration, endsAtIso);
+
+  const created = db.prepare('SELECT * FROM cafe_arena_rooms WHERE code = ?').get(code);
+  res.status(201).json({ ok: true, room: created });
+});
+
+app.get('/api/cafe-arena/rooms/:code', (req, res) => {
+  const code = String(req.params.code || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
+  if (!code) {
+    res.status(400).json({ error: 'Mã phòng đấu không hợp lệ.' });
+    return;
+  }
+  db.prepare("UPDATE cafe_arena_rooms SET status = 'ended' WHERE code = ? AND status = 'active' AND ends_at <= datetime('now')").run(code);
+  const room = db.prepare('SELECT * FROM cafe_arena_rooms WHERE code = ?').get(code) as any;
+  if (!room) {
+    res.status(404).json({ error: 'Không tìm thấy phòng đấu QR này.' });
+    return;
+  }
+  const scores = db
+    .prepare(`
+      SELECT id, player_name, score, user_id, updated_at
+      FROM cafe_arena_scores
+      WHERE room_code = ?
+      ORDER BY score DESC, updated_at ASC
+      LIMIT 30
+    `)
+    .all(code);
+
+  const endsMs = Date.parse(String(room.ends_at).replace(' ', 'T') + 'Z');
+  const remainingSeconds = room.status === 'active' && Number.isFinite(endsMs) ? Math.max(0, Math.floor((endsMs - Date.now()) / 1000)) : 0;
+
+  res.json({ ok: true, room, scores, remainingSeconds });
+});
+
+app.post('/api/cafe-arena/rooms/:code/submit', (req: AuthedRequest, res) => {
+  const code = String(req.params.code || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
+  db.prepare("UPDATE cafe_arena_rooms SET status = 'ended' WHERE code = ? AND status = 'active' AND ends_at <= datetime('now')").run(code);
+  const room = db.prepare('SELECT * FROM cafe_arena_rooms WHERE code = ?').get(code) as any;
+  if (!room) {
+    res.status(404).json({ error: 'Không tìm thấy phòng đấu QR.' });
+    return;
+  }
+  if (room.status !== 'active') {
+    res.status(400).json({ error: 'Phòng đấu này đã kết thúc thời gian thi đấu.' });
+    return;
+  }
+
+  const rawName = String(req.body?.playerName || '').trim().replace(/[<>]/g, '').slice(0, 32);
+  if (rawName.length < 2) {
+    res.status(400).json({ error: 'Vui lòng nhập tên người chơi (từ 2 đến 32 ký tự).' });
+    return;
+  }
+  const cleanScore = Math.max(0, Math.min(9999999, Math.round(Number(req.body?.score || 0))));
+  const playerKey = rawName.toLowerCase().replace(/\s+/g, ' ');
+  const userId = req.authUser?.userId || null;
+
+  db.prepare(`
+    INSERT INTO cafe_arena_scores (room_code, player_name, player_key, user_id, score, updated_at)
+    VALUES (?, ?, ?, ?, ?, datetime('now'))
+    ON CONFLICT(room_code, player_key) DO UPDATE SET
+      player_name = excluded.player_name,
+      score = MAX(cafe_arena_scores.score, excluded.score),
+      updated_at = CASE WHEN excluded.score > cafe_arena_scores.score THEN datetime('now') ELSE cafe_arena_scores.updated_at END
+  `).run(code, rawName, playerKey, userId, cleanScore);
+
+  const scores = db
+    .prepare(`
+      SELECT id, player_name, score, user_id, updated_at
+      FROM cafe_arena_scores
+      WHERE room_code = ?
+      ORDER BY score DESC, updated_at ASC
+      LIMIT 30
+    `)
+    .all(code);
+  const rank = scores.findIndex((s: any) => String(s.player_name).toLowerCase().replace(/\s+/g, ' ') === playerKey) + 1;
+
+  res.json({ ok: true, rank: rank || null, score: cleanScore, scores });
+});
+
+app.post('/api/cafe-arena/rooms/:code/close', requireAuth, (req: AuthedRequest, res) => {
+  const code = String(req.params.code || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
+  const room = db.prepare('SELECT * FROM cafe_arena_rooms WHERE code = ?').get(code) as any;
+  if (!room) {
+    res.status(404).json({ error: 'Không tìm thấy phòng đấu.' });
+    return;
+  }
+  const isAdmin = req.authUser!.role === 'admin';
+  if (Number(room.host_user_id) !== Number(req.authUser!.userId) && !isAdmin) {
+    res.status(403).json({ error: 'Chỉ chủ phòng hoặc Quản trị viên mới có thể kết thúc phòng đấu.' });
+    return;
+  }
+  db.prepare("UPDATE cafe_arena_rooms SET status = 'ended' WHERE code = ?").run(code);
+  res.json({ ok: true, code, status: 'ended' });
 });
 
 app.post('/api/notify', async (req, res) => {

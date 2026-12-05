@@ -2,29 +2,25 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import { fetchBootstrapWithFallback } from '../lib/staticFallback';
 import { handleStaticApiFallback } from '../lib/staticRuntime';
 import type { RawGalleryItem } from '../lib/media';
-import { resolveVolumeTier, type VolumePriceTier } from '../lib/pricing';
+import { applyRetailPackDiscount, resolveVolumeTier, type VolumePriceTier } from '../lib/pricing';
 import { formatVndNumber } from '../lib/currencyFormat';
 
 export type { VolumePriceTier };
 
 export interface ProductVariant {
-  id?: string;
   label: string;
   labelEn?: string;
   sku?: string;
   priceVnd: number;
   priceUsd: number;
   packCount?: number;
-  unitWeightGrams?: number;
   weightGrams?: number;
-  packagingType?: 'bag' | 'box_packs' | string;
-  packagingLabelVi?: string;
-  packagingLabelEn?: string;
-  inventory?: number;
-  status?: 'active' | 'out_of_stock' | 'pending_stock' | 'draft' | string;
-  grossWeightNoteVi?: string;
-  grossWeightNoteEn?: string;
-  costVnd?: number;
+  weightG?: number;
+  stock?: number;
+  lowStockThreshold?: number;
+  status?: string;
+  shellNoteVi?: string;
+  shellNoteEn?: string;
   imageKey?: string;
 }
 
@@ -33,15 +29,7 @@ export interface Product {
   slug: string;
   sku: string;
   barcode?: string;
-  category:
-    | 'roasted'
-    | 'roasted_beans'
-    | 'drip_bag'
-    | 'green_bean'
-    | 'instant'
-    | 'pepper'
-    | 'gift_voucher'
-    | 'nuts_snacks_cacao';
+  category: 'roasted' | 'roasted_beans' | 'drip_bag' | 'green_bean' | 'instant' | 'pepper' | 'nuts_snacks_cacao' | 'gift_voucher';
   sub_category: string;
   name_vi: string;
   name_en: string;
@@ -64,6 +52,7 @@ export interface Product {
   price_vnd: number;
   price_usd: number;
   inventory: number;
+  low_stock_threshold?: number;
   moq: string;
   status: 'active' | 'configurable_on_request' | 'out_of_stock' | 'draft';
   is_demo_data: number;
@@ -84,7 +73,6 @@ export interface Product {
 
 export interface CartItem {
   productId: number;
-  variantId?: string;
   slug: string;
   sku: string;
   nameVi: string;
@@ -92,6 +80,10 @@ export interface CartItem {
   variantLabel: string;
   unitPriceVnd: number;
   unitPriceUsd: number;
+  baseUnitPriceVnd?: number;
+  baseUnitPriceUsd?: number;
+  volumeDiscountPct?: number;
+  category?: Product['category'];
   quantity: number;
   imageKey: string;
   unit?: 'kg' | 'unit';
@@ -116,6 +108,9 @@ export interface AuthUser {
   deletionRequested?: boolean;
   companyName?: string;
   b2bVerified?: boolean;
+  avatarUrl?: string;
+  bio?: string;
+  city?: string;
   points?: {
     available: number;
     pending: number;
@@ -247,8 +242,8 @@ interface StoreContextValue {
   cartOpen: boolean;
   setCartOpen: (open: boolean) => void;
   addToCart: (item: CartItem) => void;
-  updateCartQty: (productId: number, variantLabel: string, qty: number, sku?: string) => void;
-  removeFromCart: (productId: number, variantLabel: string, sku?: string) => void;
+  updateCartQty: (productId: number, variantLabel: string, qty: number) => void;
+  removeFromCart: (productId: number, variantLabel: string) => void;
   clearCart: () => void;
   cartCount: number;
   cartSubtotalVnd: number;
@@ -413,8 +408,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         });
         const ct = res.headers.get('content-type') || '';
         const isJson = ct.includes('application/json');
-        // On static deployments (e.g. Vercel/Netlify), /api/* does not return JSON
-        if (!isJson) {
+        // On static deployments (e.g. Vercel/Cloudflare/Netlify), /api/* returns HTML or 405
+        if (!isJson || res.status === 405) {
           const fallback = await handleStaticApiFallback(input, { ...init, headers });
           if (fallback) return emitIfOk(fallback);
         }
@@ -621,16 +616,28 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setThemeMode((prev) => (prev === 'system' ? 'light' : prev === 'light' ? 'dark' : 'system'));
   }, []);
 
+  const computeRetailItemPricing = (
+    item: CartItem,
+    nextQty: number
+  ): Pick<CartItem, 'unitPriceVnd' | 'unitPriceUsd' | 'baseUnitPriceVnd' | 'baseUnitPriceUsd' | 'volumeDiscountPct'> => {
+    const baseVnd = item.baseUnitPriceVnd && item.baseUnitPriceVnd > 0 ? item.baseUnitPriceVnd : item.unitPriceVnd;
+    const baseUsd = item.baseUnitPriceUsd && item.baseUnitPriceUsd > 0 ? item.baseUnitPriceUsd : item.unitPriceUsd;
+    const applied = applyRetailPackDiscount(baseVnd, baseUsd, nextQty, item.category);
+    return {
+      baseUnitPriceVnd: baseVnd,
+      baseUnitPriceUsd: baseUsd,
+      unitPriceVnd: applied.unitPriceVnd,
+      unitPriceUsd: applied.unitPriceUsd,
+      volumeDiscountPct: applied.discountPct,
+    };
+  };
+
   const addToCart = (item: CartItem) => {
     setCart((prev) => {
       const isKg = item.unit === 'kg' || (Array.isArray(item.pricingTiers) && item.pricingTiers.length > 0);
       const idx = isKg
         ? prev.findIndex((i) => i.productId === item.productId && (i.unit === 'kg' || (i.pricingTiers?.length || 0) > 0))
-        : prev.findIndex((i) => {
-            if (i.productId !== item.productId) return false;
-            if (item.variantId && i.variantId) return i.variantId === item.variantId;
-            return i.variantLabel === item.variantLabel && i.sku === item.sku;
-          });
+        : prev.findIndex((i) => i.productId === item.productId && i.variantLabel === item.variantLabel && i.sku === item.sku);
 
       if (idx >= 0) {
         const next = [...prev];
@@ -649,7 +656,17 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             variantLabel: tier ? `${nextQty} kg · ${tier.labelVi}` : `${nextQty} kg`,
           };
         } else {
-          next[idx] = { ...existing, quantity: nextQty };
+          const merged: CartItem = {
+            ...existing,
+            category: item.category || existing.category,
+            baseUnitPriceVnd: existing.baseUnitPriceVnd || item.baseUnitPriceVnd || existing.unitPriceVnd,
+            baseUnitPriceUsd: existing.baseUnitPriceUsd || item.baseUnitPriceUsd || existing.unitPriceUsd,
+            quantity: nextQty,
+          };
+          next[idx] = {
+            ...merged,
+            ...computeRetailItemPricing(merged, nextQty),
+          };
         }
         return next;
       }
@@ -668,23 +685,23 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         ];
       }
 
-      return [...prev, item];
+      const pricedItem: CartItem = {
+        ...item,
+        ...computeRetailItemPricing(item, item.quantity),
+      };
+      return [...prev, pricedItem];
     });
     setCartOpen(true);
   };
 
-  const updateCartQty = (productId: number, variantLabel: string, qty: number, sku?: string) => {
+  const updateCartQty = (productId: number, variantLabel: string, qty: number) => {
     if (qty <= 0) {
-      removeFromCart(productId, variantLabel, sku);
+      removeFromCart(productId, variantLabel);
       return;
     }
     setCart((prev) =>
       prev.map((i) => {
-        const matched =
-          i.productId === productId &&
-          i.variantLabel === variantLabel &&
-          (!sku || i.sku === sku);
-        if (!matched) return i;
+        if (i.productId !== productId || i.variantLabel !== variantLabel) return i;
         if (i.pricingTiers && i.pricingTiers.length > 0) {
           const tier = resolveVolumeTier(i.pricingTiers, qty);
           return {
@@ -696,17 +713,17 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             variantLabel: tier ? `${qty} kg · ${tier.labelVi}` : `${qty} kg`,
           };
         }
-        return { ...i, quantity: qty };
+        return {
+          ...i,
+          quantity: qty,
+          ...computeRetailItemPricing(i, qty),
+        };
       })
     );
   };
 
-  const removeFromCart = (productId: number, variantLabel: string, sku?: string) => {
-    setCart((prev) =>
-      prev.filter(
-        (i) => !(i.productId === productId && i.variantLabel === variantLabel && (!sku || i.sku === sku))
-      )
-    );
+  const removeFromCart = (productId: number, variantLabel: string) => {
+    setCart((prev) => prev.filter((i) => !(i.productId === productId && i.variantLabel === variantLabel)));
   };
 
   const clearCart = () => setCart([]);

@@ -21,13 +21,14 @@ interface AdaptiveLogoProps {
    * - 'white': Pure white inverted finish across all viewports on dark surfaces
    */
   darkTone?: 'gold' | 'white' | 'mobile-gold';
-  size?: '2xs' | 'xs' | 'sm' | 'md' | 'lg';
+  size?: '2xs' | 'mobile' | 'xs' | 'sm' | 'md' | 'lg';
   className?: string;
 }
 
-const SIZE_CLASSES: Record<'horizontal' | 'vertical', Record<'2xs' | 'xs' | 'sm' | 'md' | 'lg', string>> = {
+const SIZE_CLASSES: Record<'horizontal' | 'vertical', Record<'2xs' | 'mobile' | 'xs' | 'sm' | 'md' | 'lg', string>> = {
   horizontal: {
     '2xs': 'h-4 sm:h-[18px] w-auto max-w-[92px]',
+    mobile: 'h-6 min-[390px]:h-7 sm:h-8 w-auto max-w-[92px] min-[390px]:max-w-[112px] sm:max-w-[146px]',
     xs: 'h-9 w-auto max-w-[175px]',
     sm: 'h-11 sm:h-12 w-auto max-w-[225px]',
     md: 'h-12 sm:h-14 w-auto max-w-[270px]',
@@ -35,6 +36,7 @@ const SIZE_CLASSES: Record<'horizontal' | 'vertical', Record<'2xs' | 'xs' | 'sm'
   },
   vertical: {
     '2xs': 'h-8 sm:h-10 w-auto max-w-[64px]',
+    mobile: 'h-[42px] min-[390px]:h-[46px] sm:h-[48px] w-auto max-w-[84px]',
     xs: 'h-[54px] sm:h-[60px] w-auto max-w-[136px]',
     sm: 'h-24 w-auto max-w-[190px]',
     md: 'h-32 w-auto max-w-[240px]',

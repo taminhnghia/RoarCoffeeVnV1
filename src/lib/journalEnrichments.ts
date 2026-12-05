@@ -79,6 +79,36 @@ const CHART_BY_CODE: Record<string, JournalChartType> = {
   B048: 'global_coffee_belt',
   B049: 'roast_thermal_curve',
   B050: 'coffee_history_timeline',
+  B051: 'particle_grind_spectrum',
+  B052: 'extraction_balance',
+  B053: 'extraction_balance',
+  B054: 'extraction_balance',
+  B055: 'extraction_balance',
+  B056: 'extraction_balance',
+  B057: 'extraction_balance',
+  B058: 'extraction_balance',
+  B059: 'extraction_balance',
+  B060: 'roast_thermal_curve',
+  B061: 'roast_degree_spectrum',
+  B062: 'caffeine_safety_curve',
+  B063: 'caffeine_safety_curve',
+  B064: 'roast_degree_spectrum',
+  B065: 'caffeine_safety_curve',
+  B066: 'processing_methods_diagram',
+  B067: 'caffeine_safety_curve',
+  B068: 'sensory_cupping_wheel',
+  B069: 'extraction_balance',
+  B070: 'extraction_balance',
+  B071: 'water_mineral_balance',
+  B072: 'extraction_balance',
+  B073: 'sensory_cupping_wheel',
+  B074: 'degassing_co2_curve',
+  B075: 'particle_grind_spectrum',
+  B076: 'roast_degree_spectrum',
+  B077: 'species_comparison',
+  B078: 'altitude_variety_matrix',
+  B079: 'roast_degree_spectrum',
+  B080: 'roast_thermal_curve',
 };
 
 const FIGURE_POOLS_BY_PILLAR: Record<string, JournalFigure[]> = {
@@ -350,6 +380,114 @@ const FIGURE_POOLS_BY_PILLAR: Record<string, JournalFigure[]> = {
       imageKey: 'pepper_ground_black_jar',
       captionVi: 'Hồ tiêu Tây Nguyên đồng hành cùng cà phê trong hệ sinh thái nông lâm bền vững.',
       captionEn: 'Central Highlands black pepper harvested from shared regenerative orchards.',
+    },
+  ],
+  '11': [
+    {
+      imageKey: 'journal_burr_grinder',
+      captionVi: 'Lưỡi xay phẳng Flat Burr và lưỡi nón Conical Burr quyết định độ đồng đều hạt bột.',
+      captionEn: 'Flat Burr and Conical Burr steel blades shaping grind particle uniformity.',
+    },
+    {
+      imageKey: 'journal_moka_aeropress',
+      captionVi: 'Moka Pot áp suất hơi và AeroPress cho chiết xuất thủ công sạch vị tại nhà.',
+      captionEn: 'Steam-driven Moka Pot and AeroPress manual extraction on a wooden bar.',
+    },
+    {
+      imageKey: 'journal_syphon_pourover',
+      captionVi: 'Bình chân không Syphon, Chemex và Kalita Wave tối ưu độ trong và hương hoa.',
+      captionEn: 'Vacuum Syphon, Chemex, and Kalita Wave highlighting floral clarity.',
+    },
+    {
+      imageKey: 'journal_french_press_lab',
+      captionVi: 'French Press kết hợp cân điện tử và khúc xạ kế quang học kiểm soát TDS & EY%.',
+      captionEn: 'French Press immersion paired with barista scale and TDS refractometer.',
+    },
+    {
+      imageKey: 'drip_gu_viet_box10',
+      captionVi: 'Phin giấy ROAR 10g tiện lợi đạt hiệu suất chiết xuất cân bằng mọi lúc mọi nơi.',
+      captionEn: 'ROAR 10g Drip Bag calibrated for clean balanced extraction anywhere.',
+    },
+  ],
+  '12': [
+    {
+      imageKey: 'journal_espresso_crema',
+      captionVi: 'Chiết xuất Espresso 9 bar chuẩn puck đồng đều không channeling, crema vằn hổ.',
+      captionEn: 'Channel-free 9-bar espresso shot pulling thick tiger-striped crema.',
+    },
+    {
+      imageKey: 'nuts_cafe_pairing_flight_roar',
+      captionVi: 'Kết hợp cà phê nguyên chất và hạt dinh dưỡng giúp giải phóng năng lượng bền bỉ.',
+      captionEn: 'Pairing pure coffee with nutrient-dense nuts for sustained calm energy.',
+    },
+    {
+      imageKey: 'snacks_granola_bars',
+      captionVi: 'Cà phê đen trước tập cùng thanh granola hạt hỗ trợ sức bền thể thao tự nhiên.',
+      captionEn: 'Pre-workout black coffee paired with nut granola for athletic endurance.',
+    },
+    {
+      imageKey: 'green_arabica_cbu',
+      captionVi: 'Hạt nhân xanh Arabica giàu Chlorogenic Acid và chất chống oxy hóa tự nhiên.',
+      captionEn: 'Green Arabica beans rich in natural chlorogenic acid and polyphenols.',
+    },
+    {
+      imageKey: 'journal_roast_degrees',
+      captionVi: 'Hiệu chỉnh nhiệt độ nước pha tương ứng từng cấp độ rang Light, Medium và Dark.',
+      captionEn: 'Matching brew water temperature across Light, Medium, and Dark roasts.',
+    },
+  ],
+  '13': [
+    {
+      imageKey: 'journal_egg_coffee_hanoi',
+      captionVi: 'Cà phê Trứng Hà Nội bông mịn không tanh đặt trong bát giữ ấm chuẩn phố cổ.',
+      captionEn: 'Authentic Hanoi Egg Coffee with silky golden foam in a warm ceramic bowl.',
+    },
+    {
+      imageKey: 'journal_dirty_nitro_coffee',
+      captionVi: 'Dirty Espresso sốc nhiệt sữa lạnh bên cạnh thác bọt mịn Nitro Cold Brew.',
+      captionEn: 'Iced Dirty Espresso marbling cold milk beside cascading Nitro Cold Brew.',
+    },
+    {
+      imageKey: 'instant_salted_coffee_chill',
+      captionVi: 'Cà phê Muối Huế cân bằng vị mặn dịu để bật rõ hậu ngọt caramel tự nhiên.',
+      captionEn: 'Hue Salted Coffee balancing gentle salinity to elevate caramel sweetness.',
+    },
+    {
+      imageKey: 'cacao_pure_powder',
+      captionVi: 'Bột cacao nguyên chất 100% hòa quyện cùng shot Espresso nóng cho ly Mocha chuẩn vị.',
+      captionEn: '100% pure dark cacao blooming into hot espresso for an artisan Mocha.',
+    },
+    {
+      imageKey: 'journal_sua_da_culture',
+      captionVi: 'Di sản pha sữa đặc Việt Nam từ Cà phê Sữa Đá đậm đến Bạc Xỉu 3 tầng Sài Gòn.',
+      captionEn: 'Vietnamese condensed-milk craft spanning bold Cà Phê Sữa Đá and 3-layer Bạc Xỉu.',
+    },
+  ],
+  '14': [
+    {
+      imageKey: 'contact_icon_horeca_chill',
+      captionVi: 'Quy trình bảo trì vệ sinh máy pha Espresso và máy xay chuẩn vận hành quầy bar.',
+      captionEn: 'Commercial HORECA espresso machine and burr grinder maintenance discipline.',
+    },
+    {
+      imageKey: 'contact_roastery_hero_chill',
+      captionVi: 'Xưởng rang gia công OEM/ODM ROAR với kiểm soát chất lượng từng mẻ chuyên nghiệp.',
+      captionEn: 'ROAR OEM/ODM private-label roastery ensuring batch-level precision.',
+    },
+    {
+      imageKey: 'roar_signature_reserve_pack',
+      captionVi: 'Túi ghép van 1 chiều bảo toàn hương thơm, ghi rõ ngày rang, mức Agtron và COA.',
+      captionEn: 'One-way valve barrier pouch detailing roast date, Agtron score, and COA.',
+    },
+    {
+      imageKey: 'robusta_s18_cbu_beans',
+      captionVi: 'Fine Robusta S18 CBU và Specialty Arabica tạo nên thực đơn Signature khác biệt.',
+      captionEn: 'Fine Robusta S18 CBU and Specialty Arabica powering signature café menus.',
+    },
+    {
+      imageKey: 'culi_s18_beans',
+      captionVi: 'Tuyển chọn các giống hạt quý và hình thái đặc biệt phục vụ dải sản phẩm cao cấp.',
+      captionEn: 'Curating rare coffee varieties and specialty lots for flagship menus.',
     },
   ],
 };
