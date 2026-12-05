@@ -96,6 +96,15 @@ export const AccountPage: React.FC = () => {
   const [giftDispatches, setGiftDispatches] = useState<any[]>([]);
   const [customTopup, setCustomTopup] = useState('500000');
   const [topupLoading, setTopupLoading] = useState(false);
+  const [customConvertPts, setCustomConvertPts] = useState('');
+  const [claimRefInput, setClaimRefInput] = useState('');
+  const [claimRefBusy, setClaimRefBusy] = useState(false);
+  const [withdrawAmount, setWithdrawAmount] = useState('');
+  const [withdrawBankName, setWithdrawBankName] = useState('');
+  const [withdrawBankAccount, setWithdrawBankAccount] = useState('');
+  const [withdrawBankHolder, setWithdrawBankHolder] = useState('');
+  const [withdrawNote, setWithdrawNote] = useState('');
+  const [withdrawLoading, setWithdrawLoading] = useState(false);
   const [pendingTopup, setPendingTopup] = useState<{
     amountVnd: number;
     bonusPct: number;
@@ -339,14 +348,14 @@ export const AccountPage: React.FC = () => {
     }
   };
 
-  const handleWalletTopup = async (amountVnd: number) => {
+  const handleWalletTopup = async (amountVnd: number, referenceCode?: string) => {
     if (!amountVnd || amountVnd < 50000 || topupLoading) return;
     setTopupLoading(true);
     try {
       const res = await apiFetch('/api/wallet/topup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ amountVnd }),
+        body: JSON.stringify({ amountVnd, ...(referenceCode ? { referenceCode } : {}) }),
       });
       const d = await res.json().catch(() => ({}));
       if (res.ok) {
@@ -371,6 +380,78 @@ export const AccountPage: React.FC = () => {
       }
     } finally {
       setTopupLoading(false);
+    }
+  };
+
+  const handleWalletWithdraw = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const amt = Math.floor(Number(withdrawAmount || 0));
+    if (!Number.isFinite(amt) || amt < 100000) {
+      showToast(t('Số tiền rút tối thiểu là 100.000₫.', 'Minimum withdrawal is 100,000 VND.'));
+      return;
+    }
+    if (!withdrawBankName.trim() || withdrawBankAccount.trim().length < 6 || !withdrawBankHolder.trim()) {
+      showToast(t('Vui lòng nhập đầy đủ Ngân hàng, Số tài khoản và Tên chủ tài khoản.', 'Please enter bank name, account number, and account holder name.'));
+      return;
+    }
+    setWithdrawLoading(true);
+    try {
+      const res = await apiFetch('/api/wallet/withdraw', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          amountVnd: amt,
+          bankName: withdrawBankName.trim(),
+          bankAccountNumber: withdrawBankAccount.trim(),
+          bankAccountName: withdrawBankHolder.trim(),
+          note: withdrawNote.trim(),
+        }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (res.ok) {
+        showToast(
+          t(
+            `Đã gửi yêu cầu rút ${amt.toLocaleString('vi-VN')}₫ (Mã ${d.referenceCode}). Kế toán ROAR sẽ xử lý chuyển khoản sớm nhất!`,
+            `Withdrawal request (${d.referenceCode}) for ${amt.toLocaleString('en-US')} VND submitted!`
+          )
+        );
+        setWithdrawAmount('');
+        setWithdrawNote('');
+        await Promise.all([loadWallet(), loadDashboard(), refreshUser()]);
+      } else {
+        showToast(d.error || t('Không thể gửi yêu cầu rút tiền lúc này.', 'Unable to submit withdrawal request.'));
+      }
+    } finally {
+      setWithdrawLoading(false);
+    }
+  };
+
+  const handleClaimFriendReferral = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const code = claimRefInput.trim().toUpperCase();
+    if (!code || code.length < 4 || claimRefBusy) return;
+    setClaimRefBusy(true);
+    try {
+      const res = await apiFetch('/api/games/referral-boost', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ referralCode: code }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setClaimRefInput('');
+        try {
+          window.localStorage.removeItem('roar_pending_ref');
+        } catch {
+          // ignore
+        }
+        showToast(d.message || t('Kết nối mã giới thiệu thành công & đã cộng điểm thưởng!', 'Referral linked and bonus points credited!'));
+        await Promise.all([loadDashboard(), refreshUser()]);
+      } else {
+        showToast(d.error || t('Mã giới thiệu không hợp lệ hoặc không thể áp dụng.', 'Invalid or ineligible referral code.'));
+      }
+    } finally {
+      setClaimRefBusy(false);
     }
   };
 
@@ -435,19 +516,34 @@ export const AccountPage: React.FC = () => {
   };
 
   useEffect(() => {
-    const refParam = searchParams.get('ref');
-    if (refParam && !user) {
+    let savedRef = '';
+    try {
+      savedRef = window.localStorage.getItem('roar_pending_ref') || '';
+    } catch {
+      savedRef = '';
+    }
+    const refParam = searchParams.get('ref') || savedRef;
+    if (refParam) {
       const cleanRef = refParam.trim().toUpperCase();
-      setReferralCodeInput(cleanRef);
-      setAuthMode('register');
-      apiFetch(`/api/referrals/validate/${encodeURIComponent(cleanRef)}`)
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d) => {
-          if (d?.valid) {
-            setReferralPreview({ referrerName: d.referrerName, voucherCode: d.voucherCode });
-          }
-        })
-        .catch(() => {});
+      try {
+        window.localStorage.setItem('roar_pending_ref', cleanRef);
+      } catch {
+        // ignore
+      }
+      if (!user) {
+        setReferralCodeInput(cleanRef);
+        if (searchParams.get('ref')) setAuthMode('register');
+        apiFetch(`/api/referrals/validate/${encodeURIComponent(cleanRef)}`)
+          .then((r) => (r.ok ? r.json() : null))
+          .then((d) => {
+            if (d?.valid) {
+              setReferralPreview({ referrerName: d.referrerName, voucherCode: d.voucherCode });
+            }
+          })
+          .catch(() => {});
+      } else if (!claimRefInput) {
+        setClaimRefInput(cleanRef);
+      }
     }
   }, [searchParams, user, apiFetch]);
 
@@ -499,13 +595,35 @@ export const AccountPage: React.FC = () => {
 
   useEffect(() => {
     if (!user) return;
+    if (tab === 'wallet') {
+      loadWallet();
+    } else if (tab === 'vouchers') {
+      loadGiftDispatches();
+      loadDashboard();
+    } else if (tab === 'orders') {
+      loadDashboard();
+      loadGiftDispatches();
+    }
+  }, [tab]);
+
+  useEffect(() => {
+    if (!user) return;
     const onLiveNotif = () => {
       loadDashboard();
     };
+    const onWalletOrVoucher = () => {
+      loadWallet();
+      loadGiftDispatches();
+      loadDashboard();
+    };
     window.addEventListener('roar:notifications-updated', onLiveNotif);
+    window.addEventListener('roar:wallet-updated', onWalletOrVoucher);
+    window.addEventListener('roar:vouchers-updated', onWalletOrVoucher);
     const interval = tab === 'notifications' ? window.setInterval(() => loadDashboard(), 12000) : null;
     return () => {
       window.removeEventListener('roar:notifications-updated', onLiveNotif);
+      window.removeEventListener('roar:wallet-updated', onWalletOrVoucher);
+      window.removeEventListener('roar:vouchers-updated', onWalletOrVoucher);
       if (interval !== null) window.clearInterval(interval);
     };
   }, [user, tab]);
@@ -629,10 +747,19 @@ export const AccountPage: React.FC = () => {
     });
     const d = await res.json().catch(() => ({}));
     if (res.ok && d.user) {
+      try {
+        window.localStorage.removeItem('roar_pending_ref');
+      } catch {
+        // ignore
+      }
       setAuthSession(d.user, d.token);
+      const startPts = Number(d.user?.points?.available || 100);
       showToast(
         referralCodeInput.trim()
-          ? t('Đăng ký thành công! Bạn nhận ngay +80 điểm & mã ROARREF50K (-50.000₫ đơn đầu).', 'Welcome! You earned +80 pts & ROARREF50K (-50,000 VND first order).')
+          ? t(
+              `Đăng ký thành công! Bạn nhận ngay +${startPts} điểm & mã ROARREF50K (-50.000₫ đơn đầu).`,
+              `Welcome! You earned +${startPts} pts & ROARREF50K (-50,000 VND first order).`
+            )
           : t('Tạo tài khoản ROAR Member thành công!', 'Welcome to ROAR COFFEE Members!')
       );
       redirectAfterAuth();
@@ -1394,6 +1521,37 @@ export const AccountPage: React.FC = () => {
                         {t('Chép link mời', 'Copy Invite Link')}
                       </button>
                     </div>
+
+                    {/* Bind friend's referral code if member didn't enter one at signup */}
+                    {referralHub.referredBy ? (
+                      <div className="px-3 py-2 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-[11px] text-emerald-800 dark:text-emerald-300 flex items-center justify-between gap-2">
+                        <span>
+                          {t('Đã kết nối mã mời từ:', 'Referred by:')}{' '}
+                          <strong>{referralHub.referredBy.referrer_name}</strong> ({referralHub.referredBy.referral_code})
+                        </span>
+                        <span className="font-mono font-bold shrink-0">ROARREF50K</span>
+                      </div>
+                    ) : (
+                      <form
+                        onSubmit={handleClaimFriendReferral}
+                        className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 bg-[#F8F5EF] dark:bg-[#0E1512] p-2.5 rounded-lg border border-dashed border-[#00552B]/30 dark:border-[#C6A667]/30"
+                      >
+                        <input
+                          type="text"
+                          value={claimRefInput}
+                          onChange={(e) => setClaimRefInput(e.target.value.toUpperCase())}
+                          placeholder={t('Nhập mã mời của bạn bè (ROAR-... hoặc RC-MEM-...) nhận ngay +50đ', 'Enter friend referral code for +50 pts')}
+                          className="flex-1 px-2.5 py-1.5 rounded bg-white dark:bg-[#16221C] border border-[#202020]/15 dark:border-white/15 text-xs font-mono"
+                        />
+                        <button
+                          type="submit"
+                          disabled={claimRefBusy || claimRefInput.trim().length < 4}
+                          className="px-3 py-1.5 rounded bg-[#C6A667] hover:bg-[#b59454] text-[#111111] text-xs font-bold cursor-pointer disabled:opacity-50 shrink-0"
+                        >
+                          {claimRefBusy ? t('Đang kết nối...', 'Linking...') : t('Áp dụng mã mời', 'Apply Code')}
+                        </button>
+                      </form>
+                    )}
 
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
                       <div className="p-2.5 rounded-lg bg-[#F8F5EF] dark:bg-[#0E1512]">
@@ -2345,18 +2503,35 @@ export const AccountPage: React.FC = () => {
                     {availablePoints.toLocaleString()} {t('điểm', 'pts')} = {formatPrice(availablePoints * 100)}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  disabled={convertingPoints || availablePoints < 10}
-                  onClick={() => handleConvertPointsToWallet(availablePoints)}
-                  className="w-full py-1.5 px-2.5 rounded-lg bg-[#C6A667] hover:bg-[#d8b878] text-[#111111] text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
-                >
-                  {convertingPoints
-                    ? t('Đang quy đổi...', 'Converting...')
-                    : availablePoints >= 10
-                      ? t(`Quy đổi ${availablePoints.toLocaleString()} điểm vào Ví`, `Convert ${availablePoints.toLocaleString()} pts to Wallet`)
-                      : t('Cần tối thiểu 10 điểm để quy đổi', 'Min 10 pts to convert')}
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="number"
+                    min={10}
+                    max={availablePoints}
+                    value={customConvertPts}
+                    onChange={(e) => setCustomConvertPts(e.target.value)}
+                    placeholder={t(`Số điểm (tối đa ${availablePoints})`, `Points (max ${availablePoints})`)}
+                    className="w-24 sm:w-28 px-2 py-1.5 rounded-lg bg-white/10 border border-white/20 text-white placeholder:text-white/45 text-[11px] font-mono tabular-nums"
+                  />
+                  <button
+                    type="button"
+                    disabled={convertingPoints || availablePoints < 10}
+                    onClick={async () => {
+                      const targetPts = customConvertPts.trim()
+                        ? Math.min(availablePoints, Math.floor(Number(customConvertPts)))
+                        : availablePoints;
+                      await handleConvertPointsToWallet(targetPts);
+                      setCustomConvertPts('');
+                    }}
+                    className="flex-1 py-1.5 px-2.5 rounded-lg bg-[#C6A667] hover:bg-[#d8b878] text-[#111111] text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                  >
+                    {convertingPoints
+                      ? t('Đang đổi...', 'Converting...')
+                      : customConvertPts.trim()
+                        ? t('Đổi số này', 'Convert')
+                        : t('Đổi toàn bộ', 'Convert All')}
+                  </button>
+                </div>
               </div>
 
               <div className="rounded-xl bg-black/25 border border-white/12 p-3 flex flex-col justify-between gap-2">
@@ -2366,8 +2541,8 @@ export const AccountPage: React.FC = () => {
                   </p>
                   <p className="text-[11px] text-[#F8F5EF]/80 mt-1">
                     {t(
-                      'Chuyển hoa hồng giới thiệu thẳng vào Ví ROAR (nhận ngay +10% thưởng).',
-                      'Convert referral commissions straight into ROAR Wallet (+10% bonus).'
+                      'Chuyển 100% hoa hồng giới thiệu Đại Sứ thẳng vào Ví ROAR để mua sắm hoặc rút về ngân hàng.',
+                      'Transfer 100% of your Ambassador 8% commission into ROAR Wallet to spend or withdraw.'
                     )}
                   </p>
                 </div>
@@ -2590,7 +2765,8 @@ export const AccountPage: React.FC = () => {
                     disabled={topupLoading}
                     onClick={async () => {
                       const amt = pendingTopup.amountVnd;
-                      await handleWalletTopup(amt);
+                      const ref = pendingTopup.refCode;
+                      await handleWalletTopup(amt, ref);
                       setPendingTopup(null);
                     }}
                     className="flex-[2] py-2.5 rounded-lg bg-[#00552B] hover:bg-[#003D25] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
@@ -2599,6 +2775,190 @@ export const AccountPage: React.FC = () => {
                   </button>
                 </div>
               </div>
+            </div>
+          )}
+
+          {/* Wallet Withdrawal to Bank Account */}
+          <div className="bg-white dark:bg-[#16221C] rounded-xl border border-[#202020]/10 dark:border-white/10 p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base sm:text-lg font-bold text-[#202020] dark:text-[#F1EFEA]">
+                  {t('Rút tiền từ Ví ROAR về Tài khoản Ngân hàng', 'Withdraw ROAR Wallet to Bank Account')}
+                </h2>
+                <p className="text-xs text-[#202020]/70 dark:text-[#F1EFEA]/70 mt-0.5">
+                  {t(
+                    'Hạn mức rút tối thiểu 100.000₫/lần. Số tiền sẽ tạm giữ an toàn cho đến khi kế toán ROAR chuyển khoản xong (nếu từ chối sẽ tự hoàn lại Ví 100%).',
+                    'Min 100,000 VND per request. Funds are safely held until bank payout completes (100% auto-refunded if declined).'
+                  )}
+                </p>
+              </div>
+              <span className="text-xs font-mono font-bold text-[#00552B] dark:text-[#C6A667]">
+                {t('Khả dụng:', 'Available:')} {formatPrice(walletBalanceVnd)}
+              </span>
+            </div>
+
+            <form onSubmit={handleWalletWithdraw} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              <div>
+                <label className="block text-[11px] font-semibold text-[#202020]/70 dark:text-[#F1EFEA]/70 mb-1">
+                  {t('Số tiền muốn rút (VNĐ)', 'Withdrawal Amount (VND)')}
+                </label>
+                <VndInput
+                  min={100000}
+                  value={withdrawAmount}
+                  onValueChange={(val) => setWithdrawAmount(val === null ? '' : String(val))}
+                  allowEmpty
+                  suffix="₫"
+                  placeholder="100.000"
+                  className="w-full px-3 py-2 rounded-lg border border-[#202020]/15 dark:border-white/15 bg-[#F8F5EF] dark:bg-[#0E1512] font-mono font-semibold tabular-nums"
+                />
+                <div className="flex flex-wrap gap-1 mt-1">
+                  {[100000, 500000].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setWithdrawAmount(String(preset))}
+                      className="px-1.5 py-0.5 rounded bg-[#F8F5EF] dark:bg-[#0E1512] border border-[#202020]/15 dark:border-white/15 text-[10px] font-mono cursor-pointer"
+                    >
+                      {formatVndNumber(preset)}₫
+                    </button>
+                  ))}
+                  {walletBalanceVnd >= 100000 && (
+                    <button
+                      type="button"
+                      onClick={() => setWithdrawAmount(String(walletBalanceVnd))}
+                      className="px-1.5 py-0.5 rounded bg-[#00552B]/10 text-[#00552B] dark:text-[#C6A667] text-[10px] font-semibold cursor-pointer"
+                    >
+                      {t('Tất cả', 'All')}
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-[#202020]/70 dark:text-[#F1EFEA]/70 mb-1">
+                  {t('Ngân hàng nhận', 'Bank Name')}
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={withdrawBankName}
+                  onChange={(e) => setWithdrawBankName(e.target.value)}
+                  placeholder="Vietcombank / Techcombank / MB..."
+                  className="w-full px-3 py-2 rounded-lg border border-[#202020]/15 dark:border-white/15 bg-[#F8F5EF] dark:bg-[#0E1512]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-[#202020]/70 dark:text-[#F1EFEA]/70 mb-1">
+                  {t('Số tài khoản', 'Account Number')}
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={withdrawBankAccount}
+                  onChange={(e) => setWithdrawBankAccount(e.target.value)}
+                  placeholder="0123456789"
+                  className="w-full px-3 py-2 rounded-lg border border-[#202020]/15 dark:border-white/15 bg-[#F8F5EF] dark:bg-[#0E1512] font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-[#202020]/70 dark:text-[#F1EFEA]/70 mb-1">
+                  {t('Tên chủ tài khoản', 'Account Holder')}
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={withdrawBankHolder}
+                  onChange={(e) => setWithdrawBankHolder(e.target.value.toUpperCase())}
+                  placeholder="NGUYEN VAN A"
+                  className="w-full px-3 py-2 rounded-lg border border-[#202020]/15 dark:border-white/15 bg-[#F8F5EF] dark:bg-[#0E1512] uppercase"
+                />
+              </div>
+              <div className="sm:col-span-2 lg:col-span-3">
+                <input
+                  type="text"
+                  value={withdrawNote}
+                  onChange={(e) => setWithdrawNote(e.target.value)}
+                  placeholder={t('Ghi chú thêm cho kế toán (tùy chọn)', 'Optional note for payout team')}
+                  className="w-full px-3 py-2 rounded-lg border border-[#202020]/15 dark:border-white/15 bg-[#F8F5EF] dark:bg-[#0E1512]"
+                />
+              </div>
+              <div>
+                <button
+                  type="submit"
+                  disabled={withdrawLoading || walletBalanceVnd < 100000}
+                  className="w-full py-2 px-4 rounded-lg bg-[#00552B] hover:bg-[#003D25] text-white font-bold cursor-pointer disabled:opacity-45"
+                >
+                  {withdrawLoading ? t('Đang gửi...', 'Submitting...') : t('Gửi yêu cầu rút tiền', 'Submit Withdrawal')}
+                </button>
+              </div>
+            </form>
+          </div>
+
+          {/* Pending & Recent Top-Up / Withdrawal Requests */}
+          {((walletData?.topupRequests?.length || 0) > 0 || (walletData?.withdrawRequests?.length || 0) > 0) && (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {Array.isArray(walletData?.topupRequests) && walletData.topupRequests.length > 0 && (
+                <div className="bg-white dark:bg-[#16221C] rounded-xl border border-[#202020]/10 dark:border-white/10 p-5 space-y-2.5">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-[#00552B] dark:text-[#C6A667]">
+                    {t('Yêu cầu Nạp Ví của bạn', 'Your Top-Up Requests')}
+                  </h3>
+                  <div className="divide-y divide-[#202020]/10 dark:divide-white/10 text-xs max-h-56 overflow-y-auto">
+                    {walletData.topupRequests.map((r: any) => (
+                      <div key={r.id} className="py-2 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-mono font-bold truncate">{r.reference_code}</p>
+                          <p className="text-[11px] text-[#202020]/60 dark:text-white/60">
+                            {formatPrice(Number(r.amount_vnd || 0))} → +{formatPrice(Number(r.total_credit_vnd || 0))} (+{r.bonus_pct}%)
+                          </p>
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                            r.status === 'pending'
+                              ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                              : r.status === 'approved'
+                                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                          }`}
+                        >
+                          {r.status === 'pending' ? t('Chờ duyệt', 'Pending') : r.status === 'approved' ? t('Đã cộng ví', 'Approved') : t('Từ chối', 'Rejected')}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {Array.isArray(walletData?.withdrawRequests) && walletData.withdrawRequests.length > 0 && (
+                <div className="bg-white dark:bg-[#16221C] rounded-xl border border-[#202020]/10 dark:border-white/10 p-5 space-y-2.5">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-[#00552B] dark:text-[#C6A667]">
+                    {t('Yêu cầu Rút Ví của bạn', 'Your Withdrawal Requests')}
+                  </h3>
+                  <div className="divide-y divide-[#202020]/10 dark:divide-white/10 text-xs max-h-56 overflow-y-auto">
+                    {walletData.withdrawRequests.map((w: any) => (
+                      <div key={w.id} className="py-2 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-mono font-bold truncate">
+                            {w.reference_code} · {formatPrice(Number(w.amount_vnd || 0))}
+                          </p>
+                          <p className="text-[11px] text-[#202020]/60 dark:text-white/60 truncate">
+                            {w.bank_name} · {w.bank_account_number} ({w.bank_account_name})
+                          </p>
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                            w.status === 'pending'
+                              ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                              : w.status === 'approved'
+                                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                          }`}
+                        >
+                          {w.status === 'pending' ? t('Đang xử lý', 'Pending') : w.status === 'approved' ? t('Đã chuyển', 'Paid') : t('Đã hoàn Ví', 'Refunded')}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

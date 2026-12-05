@@ -1540,6 +1540,7 @@ export const CheckoutPage: React.FC = () => {
     refreshUser,
     refreshGameClaims,
     setAuthSession,
+    patchUser,
     showToast,
     apiFetch,
     settings,
@@ -1576,10 +1577,27 @@ export const CheckoutPage: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
   const [confirmedOrder, setConfirmedOrder] = useState<any>(null);
   const [confirmedItems, setConfirmedItems] = useState<any[]>([]);
+  const [confirmedGiftDispatches, setConfirmedGiftDispatches] = useState<any[]>([]);
   const [confirmedMembership, setConfirmedMembership] = useState<any>(null);
+  const [copiedVoucherId, setCopiedVoucherId] = useState<string | null>(null);
   const [deliveryPlan, setDeliveryPlanState] = useState<DeliveryPlan>(() => readDeliveryPlan());
   const [confirmedDeliveryPlan, setConfirmedDeliveryPlan] = useState<DeliveryPlan>('once');
   const [confirmedSubDiscount, setConfirmedSubDiscount] = useState<number>(0);
+
+  const isDigitalVoucherCartItem = (c: any) => {
+    const sku = String(c?.sku || '').toUpperCase();
+    const slug = String(c?.slug || '').toLowerCase();
+    const name = `${c?.nameVi || ''} ${c?.nameEn || ''}`.toLowerCase();
+    if (sku.startsWith('RC-MERCH-') || slug.startsWith('merch-')) return false;
+    return sku.startsWith('RC-GIFT-') || slug.startsWith('gift-voucher-') || name.includes('gift voucher') || name.includes('e-voucher');
+  };
+  const isVoucherOnlyCart = cart.length > 0 && cart.every(isDigitalVoucherCartItem);
+
+  useEffect(() => {
+    if (isVoucherOnlyCart && !shippingAddress.trim()) {
+      setShippingAddress(t('Giao mã E-Voucher điện tử qua Email & Ví Voucher ROAR', 'Digital E-Voucher delivery via Email & ROAR Voucher Wallet'));
+    }
+  }, [isVoucherOnlyCart, shippingAddress, t]);
 
   const handleDeliveryPlanChange = (next: DeliveryPlan) => {
     setDeliveryPlanState(next);
@@ -1635,7 +1653,7 @@ export const CheckoutPage: React.FC = () => {
 
   const availablePoints = user?.points?.available || 0;
   const shippingCalc = calculateShippingFee(cartSubtotalVnd, settings);
-  const shippingFee = appliedVoucherType === 'free_shipping' ? 0 : shippingCalc.feeVnd;
+  const shippingFee = isVoucherOnlyCart || appliedVoucherType === 'free_shipping' ? 0 : shippingCalc.feeVnd;
   const effectiveVoucherDiscount =
     appliedVoucherType === 'free_shipping' || appliedVoucherType === 'product_gift' ? 0 : voucherDiscount;
   const subscriptionDiscount = deliveryPlan === 'once' ? 0 : Math.round(cartSubtotalVnd * 0.1);
@@ -1828,6 +1846,7 @@ export const CheckoutPage: React.FC = () => {
         }
         setConfirmedItems(snapshotItems);
         setConfirmedOrder(d.order);
+        setConfirmedGiftDispatches(Array.isArray(d.giftDispatches) ? d.giftDispatches : []);
         if (d.order?.orderNumber) {
           const isAwaiting =
             d.order.paymentStatus === 'awaiting_payment' ||
@@ -1859,13 +1878,31 @@ export const CheckoutPage: React.FC = () => {
         if (!user && d.auth?.token && d.auth?.user) {
           setAuthSession(d.auth.user, d.auth.token);
         } else {
-          refreshUser();
-          refreshGameClaims();
+          const nextBal =
+            typeof d.updatedWalletBalanceVnd === 'number'
+              ? d.updatedWalletBalanceVnd
+              : typeof d.order?.walletBalanceVnd === 'number'
+                ? d.order.walletBalanceVnd
+                : undefined;
+          const patch: Record<string, any> = {};
+          if (nextBal !== undefined) patch.walletBalanceVnd = nextBal;
+          if (d.updatedPoints && typeof d.updatedPoints === 'object') patch.points = d.updatedPoints;
+          if (Object.keys(patch).length > 0) patchUser(patch);
+          void refreshUser();
+          void refreshGameClaims();
         }
+        const activeIssuedCount = Array.isArray(d.giftDispatches)
+          ? d.giftDispatches.filter((g: any) => g.status === 'active').length
+          : 0;
         showToast(
-          d.membership?.isNewMember
-            ? t('Đặt hàng thành công & đã kích hoạt thẻ Thành viên mới ROAR!', 'Order placed & your new ROAR Member profile is active!')
-            : t('Đơn hàng đã được tạo thành công!', 'Order placed successfully!')
+          activeIssuedCount > 0
+            ? t(
+                `Thanh toán thành công! Đã cấp ngay ${activeIssuedCount} mã E-Voucher điện tử.`,
+                `Payment complete! ${activeIssuedCount} active E-Voucher code(s) issued immediately.`
+              )
+            : d.membership?.isNewMember
+              ? t('Đặt hàng thành công & đã kích hoạt thẻ Thành viên mới ROAR!', 'Order placed & your new ROAR Member profile is active!')
+              : t('Đơn hàng đã được tạo thành công!', 'Order placed successfully!')
         );
       } else {
         showToast(d.error || t('Không thể tạo đơn hàng.', 'Unable to place order.'));
@@ -1885,10 +1922,124 @@ export const CheckoutPage: React.FC = () => {
           <CheckCircle2 className="w-12 h-12 text-[#00552B] dark:text-[#C6A667] mx-auto" />
           <div className="space-y-1">
             <h1 className="text-2xl font-bold text-[#202020] dark:text-[#F1EFEA]">
-              {t('Đã Ghi Nhận Đơn Hàng', 'Order Recorded')}
+              {confirmedGiftDispatches.some((gd: any) => gd.status === 'active')
+                ? t('Thanh Toán Hoàn Tất · Đã Cấp Mã E-Voucher!', 'Payment Complete · E-Vouchers Issued!')
+                : t('Đã Ghi Nhận Đơn Hàng', 'Order Recorded')}
             </h1>
             <p className="font-mono text-base font-bold text-[#00552B] dark:text-[#C6A667]">{confirmedOrder.orderNumber}</p>
           </div>
+          {confirmedGiftDispatches.length > 0 && (
+            <div className="rounded-xl border border-[#C6A667]/50 bg-[#0F1B15] text-[#F1EFEA] p-4 sm:p-5 text-left space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-[#C6A667] shrink-0" />
+                  <h2 className="text-sm font-bold text-[#F3D79B]">
+                    {confirmedGiftDispatches.some((gd: any) => gd.status === 'active')
+                      ? t(
+                          `Mã E-Voucher Điện Tử Đã Kích Hoạt (${confirmedGiftDispatches.length})`,
+                          `Active Digital E-Voucher Codes (${confirmedGiftDispatches.length})`
+                        )
+                      : t(
+                          `Danh Sách E-Voucher Chờ Kích Hoạt (${confirmedGiftDispatches.length})`,
+                          `Digital E-Vouchers Awaiting Payment (${confirmedGiftDispatches.length})`
+                        )}
+                  </h2>
+                </div>
+                <Link
+                  to={localePath('/account?tab=vouchers')}
+                  className="text-[11px] font-bold px-3 py-1 rounded-full bg-[#C6A667] hover:bg-[#d8b878] text-[#111111]"
+                >
+                  {t('Mở Ví Voucher →', 'Open My Vouchers →')}
+                </Link>
+              </div>
+              <p className="text-xs text-[#F1EFEA]/75 leading-relaxed">
+                {confirmedGiftDispatches.some((gd: any) => gd.status === 'active')
+                  ? t(
+                      'Mã điện tử đã được lưu ngay vào Tài khoản → Ví Voucher và Hộp thư Thông báo của bạn (đồng thời gửi tới Email đặt hàng). Sao chép mã bên dưới để sử dụng hoặc tặng ngay.',
+                      'Your electronic voucher codes have been saved to My Vouchers & Notifications (and emailed). Copy any code below to redeem or share immediately.'
+                    )
+                  : t(
+                      'Hoàn tất chuyển khoản QR để hệ thống mở khóa ngay các mã E-Voucher điện tử của bạn.',
+                      'Complete your QR transfer so our system can unlock your E-Voucher codes.'
+                    )}
+              </p>
+              <div className="space-y-2">
+                {confirmedGiftDispatches.map((gd: any) => {
+                  const isActive = gd.status === 'active' && !gd.is_code_masked;
+                  const cardShareText = [
+                    `🎁 Phiếu Quà Tặng Điện Tử ROAR COFFEE® trị giá ${Number(gd.face_value_vnd || 0).toLocaleString('vi-VN')}₫`,
+                    `🔑 Mã E-Voucher: ${gd.voucher_code}`,
+                    `⏳ Hạn dùng đến: ${String(gd.expires_at || '').slice(0, 10)}`,
+                    `☕ Áp dụng trực tiếp tại Giỏ hàng / Thanh toán trên website ROAR COFFEE®`,
+                  ].join('\n');
+                  return (
+                    <div
+                      key={gd.id || gd.voucher_code}
+                      className="rounded-lg bg-white/6 border border-white/12 p-3 flex flex-wrap items-center justify-between gap-2.5"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <code className="font-mono text-sm font-bold tracking-wider text-[#F3D79B]">
+                            {gd.voucher_code}
+                          </code>
+                          <span
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded ${
+                              isActive ? 'bg-[#00552B] text-white' : 'bg-[#C6A667]/25 text-[#F3D79B]'
+                            }`}
+                          >
+                            {isActive ? t('Đã kích hoạt', 'Active') : t('Chờ thanh toán', 'Pending')}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[#F1EFEA]/70">
+                          {formatPrice(Number(gd.face_value_vnd || 0))} · {t('HSD:', 'Valid until:')}{' '}
+                          {String(gd.expires_at || '').slice(0, 10)}
+                        </p>
+                      </div>
+                      {isActive && (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                await navigator.clipboard.writeText(gd.voucher_code);
+                              } catch {
+                                // ignore
+                              }
+                              setCopiedVoucherId(String(gd.id || gd.voucher_code));
+                              showToast(t(`Đã sao chép mã ${gd.voucher_code}`, `Copied ${gd.voucher_code}`));
+                              window.setTimeout(() => setCopiedVoucherId(null), 2000);
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-white/12 hover:bg-white/20 text-[11px] font-semibold cursor-pointer"
+                          >
+                            {copiedVoucherId === String(gd.id || gd.voucher_code) ? (
+                              <Check className="w-3 h-3 text-[#86EFAC]" />
+                            ) : (
+                              <Copy className="w-3 h-3" />
+                            )}
+                            <span>{t('Sao chép mã', 'Copy Code')}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                await navigator.clipboard.writeText(cardShareText);
+                              } catch {
+                                // ignore
+                              }
+                              showToast(t('Đã sao chép thiệp E-Voucher để gửi Zalo/SMS/Email!', 'Copied E-Voucher share card!'));
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-[#C6A667] hover:bg-[#d8b878] text-[#111111] text-[11px] font-bold cursor-pointer"
+                          >
+                            <span>{t('Sao chép thiệp', 'Copy Card')}</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
           {confirmedMembership?.memberCode && (
             <div className="rounded-lg bg-emerald-50 dark:bg-emerald-950/35 border border-emerald-200 dark:border-emerald-700/40 px-4 py-3 text-xs text-left flex flex-wrap items-center justify-between gap-2">
               <div>

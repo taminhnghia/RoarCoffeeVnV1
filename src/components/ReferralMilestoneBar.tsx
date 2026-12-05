@@ -70,7 +70,7 @@ export const ReferralMilestoneBar: React.FC<{ compact?: boolean }> = ({ compact 
   };
 
   const handleShareInvite = async () => {
-    const code = user?.memberCode || 'ROAR';
+    const code = user?.referralCode || user?.memberCode || 'ROAR';
     const origin = typeof window !== 'undefined' ? window.location.origin : 'https://roarcoffee.vn';
     const url = `${origin}${localePath('/account')}?ref=${encodeURIComponent(code)}`;
     await copyShareText(url);

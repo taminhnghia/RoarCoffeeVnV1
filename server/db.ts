@@ -1,4 +1,5 @@
 import Database from 'better-sqlite3';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ALL_ADMIN_PERMISSIONS, ADMIN_ROLE_PRESETS, hashPassword } from './auth.ts';
@@ -917,12 +918,46 @@ export function initDatabase(): void {
       referee_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
       referee_email TEXT NOT NULL,
       referral_code TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'registered' CHECK(status IN ('registered', 'rewarded')),
+      parent_f2_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      status TEXT NOT NULL DEFAULT 'registered' CHECK(status IN ('registered', 'active', 'rewarded', 'flagged')),
       referrer_reward_vnd INTEGER NOT NULL DEFAULT 50000,
       referee_discount_vnd INTEGER NOT NULL DEFAULT 50000,
+      orders_count INTEGER NOT NULL DEFAULT 0,
+      total_spend_vnd INTEGER NOT NULL DEFAULT 0,
+      f1_commission_points INTEGER NOT NULL DEFAULT 0,
+      f2_commission_points INTEGER NOT NULL DEFAULT 0,
       order_id INTEGER REFERENCES orders(id) ON DELETE SET NULL,
+      first_order_at TEXT,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       rewarded_at TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS referral_order_commissions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+      referrer_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      tier_level TEXT NOT NULL CHECK(tier_level IN ('f1', 'f2')),
+      points_awarded INTEGER NOT NULL DEFAULT 0,
+      rate_pct REAL NOT NULL DEFAULT 0,
+      order_amount_vnd INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE(order_id, tier_level)
+    );
+
+    CREATE TABLE IF NOT EXISTS wallet_withdraw_requests (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      amount_vnd INTEGER NOT NULL,
+      bank_name TEXT NOT NULL,
+      bank_account_number TEXT NOT NULL,
+      bank_account_name TEXT NOT NULL,
+      note TEXT DEFAULT '',
+      reference_code TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'approved', 'rejected')),
+      admin_note TEXT DEFAULT '',
+      reviewed_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      reviewed_at TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
     CREATE TABLE IF NOT EXISTS gift_unboxings (
@@ -6221,6 +6256,142 @@ function runIncrementalMigrations(): void {
       // ignore invalid JSON
     }
   }
+
+  // Ensure F1/F2 referral ecosystem tables & columns, points_ledger.source, and wallet_withdraw_requests exist
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS referral_order_commissions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+      referrer_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      tier_level TEXT NOT NULL CHECK(tier_level IN ('f1', 'f2')),
+      points_awarded INTEGER NOT NULL DEFAULT 0,
+      rate_pct REAL NOT NULL DEFAULT 0,
+      order_amount_vnd INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE(order_id, tier_level)
+    );
+    CREATE TABLE IF NOT EXISTS wallet_withdraw_requests (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      amount_vnd INTEGER NOT NULL,
+      bank_name TEXT NOT NULL,
+      bank_account_number TEXT NOT NULL,
+      bank_account_name TEXT NOT NULL,
+      note TEXT DEFAULT '',
+      reference_code TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'approved', 'rejected')),
+      admin_note TEXT DEFAULT '',
+      reviewed_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      reviewed_at TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_wallet_withdraw_user ON wallet_withdraw_requests(user_id, id DESC);
+    CREATE INDEX IF NOT EXISTS idx_referral_comm_referrer ON referral_order_commissions(referrer_user_id, id DESC);
+  `);
+
+  const plCols = db.prepare('PRAGMA table_info(points_ledger)').all() as Array<{ name: string }>;
+  if (!plCols.some((c) => c.name === 'source')) {
+    db.exec("ALTER TABLE points_ledger ADD COLUMN source TEXT NOT NULL DEFAULT ''");
+  }
+
+  // Upgrade legacy referrals table CHECK constraint so 'active' & 'flagged' statuses are supported
+  const refMaster = db
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'referrals'")
+    .get() as { sql?: string } | undefined;
+  const refCols = db.prepare('PRAGMA table_info(referrals)').all() as Array<{ name: string }>;
+  const hasLegacyCheck = Boolean(refMaster?.sql && !refMaster.sql.includes("'flagged'"));
+  if (hasLegacyCheck) {
+    const hasCol = (n: string) => refCols.some((c) => c.name === n);
+    db.pragma('foreign_keys = OFF');
+    try {
+      db.transaction(() => {
+        db.exec(`
+          CREATE TABLE referrals_migrated (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            referrer_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            referee_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+            referee_email TEXT NOT NULL,
+            referral_code TEXT NOT NULL,
+            parent_f2_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+            status TEXT NOT NULL DEFAULT 'registered' CHECK(status IN ('registered', 'active', 'rewarded', 'flagged')),
+            referrer_reward_vnd INTEGER NOT NULL DEFAULT 50000,
+            referee_discount_vnd INTEGER NOT NULL DEFAULT 50000,
+            orders_count INTEGER NOT NULL DEFAULT 0,
+            total_spend_vnd INTEGER NOT NULL DEFAULT 0,
+            f1_commission_points INTEGER NOT NULL DEFAULT 0,
+            f2_commission_points INTEGER NOT NULL DEFAULT 0,
+            order_id INTEGER REFERENCES orders(id) ON DELETE SET NULL,
+            first_order_at TEXT,
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            rewarded_at TEXT
+          );
+          INSERT INTO referrals_migrated (
+            id, referrer_user_id, referee_user_id, referee_email, referral_code,
+            parent_f2_user_id, status, referrer_reward_vnd, referee_discount_vnd,
+            orders_count, total_spend_vnd, f1_commission_points, f2_commission_points,
+            order_id, first_order_at, created_at, rewarded_at
+          )
+          SELECT
+            id, referrer_user_id, referee_user_id, referee_email, referral_code,
+            ${hasCol('parent_f2_user_id') ? 'parent_f2_user_id' : 'NULL'},
+            status, referrer_reward_vnd, referee_discount_vnd,
+            ${hasCol('orders_count') ? 'orders_count' : '0'},
+            ${hasCol('total_spend_vnd') ? 'total_spend_vnd' : '0'},
+            ${hasCol('f1_commission_points') ? 'f1_commission_points' : '0'},
+            ${hasCol('f2_commission_points') ? 'f2_commission_points' : '0'},
+            order_id,
+            ${hasCol('first_order_at') ? 'first_order_at' : 'rewarded_at'},
+            created_at, rewarded_at
+          FROM referrals;
+          DROP TABLE referrals;
+          ALTER TABLE referrals_migrated RENAME TO referrals;
+          CREATE INDEX IF NOT EXISTS idx_referrals_referrer ON referrals(referrer_user_id, created_at DESC);
+          CREATE INDEX IF NOT EXISTS idx_referrals_parent_f2 ON referrals(parent_f2_user_id, created_at DESC);
+        `);
+      })();
+    } finally {
+      db.pragma('foreign_keys = ON');
+    }
+  } else {
+    const addIfMissing: Array<[string, string]> = [
+      ['parent_f2_user_id', 'INTEGER REFERENCES users(id) ON DELETE SET NULL'],
+      ['orders_count', 'INTEGER NOT NULL DEFAULT 0'],
+      ['total_spend_vnd', 'INTEGER NOT NULL DEFAULT 0'],
+      ['f1_commission_points', 'INTEGER NOT NULL DEFAULT 0'],
+      ['f2_commission_points', 'INTEGER NOT NULL DEFAULT 0'],
+      ['first_order_at', 'TEXT'],
+    ];
+    for (const [col, def] of addIfMissing) {
+      if (!refCols.some((c) => c.name === col)) {
+        db.exec(`ALTER TABLE referrals ADD COLUMN ${col} ${def}`);
+      }
+    }
+    db.exec('CREATE INDEX IF NOT EXISTS idx_referrals_parent_f2 ON referrals(parent_f2_user_id, created_at DESC)');
+  }
+
+  // Backfill NULL/empty referral_code for all existing users
+  const usersWithoutRef = db
+    .prepare("SELECT id FROM users WHERE referral_code IS NULL OR TRIM(referral_code) = ''")
+    .all() as Array<{ id: number }>;
+  if (usersWithoutRef.length > 0) {
+    const updUserRef = db.prepare('UPDATE users SET referral_code = ? WHERE id = ?');
+    for (const u of usersWithoutRef) {
+      const code = `ROAR-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+      updUserRef.run(code, u.id);
+    }
+  }
+
+  // Backfill missing parent_f2_user_id on referrals from referrer's referred_by_user_id
+  db.exec(`
+    UPDATE referrals
+    SET parent_f2_user_id = (
+      SELECT u.referred_by_user_id FROM users u WHERE u.id = referrals.referrer_user_id
+    )
+    WHERE parent_f2_user_id IS NULL
+      AND EXISTS (
+        SELECT 1 FROM users u WHERE u.id = referrals.referrer_user_id AND u.referred_by_user_id IS NOT NULL
+      );
+  `);
 }
 
 const DEEP_PERSONALITY_SEEDS = [

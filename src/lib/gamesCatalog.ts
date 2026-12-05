@@ -72,7 +72,12 @@ export type GameKey =
   | 'roarpenalty'
   | 'roarnutsort'
   | 'roardarts'
-  | 'roarrhythmchef';
+  | 'roarrhythmchef'
+  | 'roaroanquan'
+  | 'roarludo'
+  | 'roardripdraw'
+  | 'roarespressopipe'
+  | 'roarothello';
 
 export type GameCategoryKey =
   | 'all'
@@ -120,7 +125,8 @@ export const GAME_CATEGORY_MAP: Record<GameKey, Exclude<GameCategoryKey, 'all'>>
   clawmachine: 'arcade',
   harvest: 'arcade',
 
-  // Pha chế & Thư giãn (8)
+  // Pha chế & Thư giãn (9)
+  roarespressopipe: 'barista',
   roarrhythmchef: 'barista',
   baristarush: 'barista',
   latteart: 'barista',
@@ -145,7 +151,10 @@ export const GAME_CATEGORY_MAP: Record<GameKey, Exclude<GameCategoryKey, 'all'>>
   layersort: 'puzzle',
   woodbolts: 'puzzle',
 
-  // Cờ, Bài & Chiến thuật (7)
+  // Cờ, Bài & Chiến thuật (10)
+  roaroanquan: 'strategy',
+  roarludo: 'strategy',
+  roarothello: 'strategy',
   roartienlen: 'strategy',
   roarxiangqi: 'strategy',
   roarchessmaster: 'strategy',
@@ -154,7 +163,8 @@ export const GAME_CATEGORY_MAP: Record<GameKey, Exclude<GameCategoryKey, 'all'>>
   roartower: 'strategy',
   coffeejam: 'strategy',
 
-  // Trí tuệ & Giải mã (9)
+  // Trí tuệ & Giải mã (10)
+  roardripdraw: 'brain',
   roarnutsort: 'brain',
   roarsudoku: 'brain',
   roarmines: 'brain',
@@ -249,6 +259,11 @@ export const GAME_URL_SLUGS: Record<GameKey, string> = {
   roarnutsort: 'roar-nut-sort',
   roardarts: 'roar-dart-master',
   roarrhythmchef: 'roar-rhythm-chef',
+  roaroanquan: 'roar-o-an-quan',
+  roarludo: 'roar-co-ca-ngua',
+  roardripdraw: 'roar-drip-draw',
+  roarespressopipe: 'roar-espresso-pipe',
+  roarothello: 'roar-co-lat-bazan',
 };
 
 export function resolveGameKeyFromParam(raw?: string | null): GameKey | null {
@@ -282,8 +297,8 @@ export const GAME_CATEGORIES: Array<{
     labelEn: 'All Games',
     shortVi: 'Tất cả',
     shortEn: 'All',
-    descVi: 'Toàn bộ 69 mini-game săn quà & trang bị ROAR (kèm 5 game Stereo mới)',
-    descEn: 'All 69 ROAR reward & armory mini-games (with 5 new Stereo hits)',
+    descVi: 'Toàn bộ 79 mini-game săn quà & trang bị ROAR (kèm 5 game Mobile 1 tay mới)',
+    descEn: 'All 79 ROAR reward & armory mini-games (with 5 new one-hand Mobile hits)',
   },
   {
     key: 'action',
@@ -1256,6 +1271,61 @@ export const DEFAULT_GAME_CONFIGS: GameConfigRecord[] = [
     daily_free_plays: 2,
     extra_play_cost_points: 20,
     min_score_to_win: 320,
+    active: 1,
+  },
+  {
+    game_key: 'roaroanquan',
+    title_vi: 'ROAR Ô Ăn Quan Cao Nguyên · Đấu AI 3 Cấp',
+    title_en: 'ROAR Highland Mancala · Ô Ăn Quan',
+    subtitle_vi: 'Trò chơi dân gian Việt Nam dùng hạt Robusta & 2 Quan Đá Bazan Vàng (10đ), hỗ trợ ăn chuỗi liên hoàn kèm âm thanh rải hạt ASMR!',
+    subtitle_en: 'Traditional Vietnamese Mancala with roasted Robusta beans & 2 Golden Basalt Quan stones (10pts), chain captures & ASMR bean sounds!',
+    daily_free_plays: 2,
+    extra_play_cost_points: 20,
+    min_score_to_win: 260,
+    active: 1,
+  },
+  {
+    game_key: 'roarludo',
+    title_vi: 'ROAR Cờ Cá Ngựa Hoàng Gia · Ludo 4 Linh Vật',
+    title_en: 'ROAR Royal Ludo · 4 Mascots Arena',
+    subtitle_vi: 'Tung xúc xắc 3D chọn phe Rồng, Hổ, Sư Tử hoặc Báo Đen; chạy vòng đua đá quân đối thủ về chuồng và lên chuồng về đích kịch tính!',
+    subtitle_en: 'Roll 3D dice as Dragon, Tiger, Lion or Black Panther — race the board, kick rivals back to barn & climb the 4-step Royal Home Ladder!',
+    daily_free_plays: 2,
+    extra_play_cost_points: 20,
+    min_score_to_win: 280,
+    active: 1,
+  },
+  {
+    game_key: 'roardripdraw',
+    title_vi: 'ROAR Drip Draw · Vẽ Đường Dẫn Cốt Phin',
+    title_en: 'ROAR Drip Draw · Coffee Physics Puzzle',
+    subtitle_vi: 'Giải đố vật lý vẽ tự do bằng 1 ngón tay: vẽ đường dẫn dòng cốt cà phê & kem muối vòng qua hơi nóng vào đúng ly ROAR qua 8 màn!',
+    subtitle_en: 'One-finger freehand 2D physics puzzle: draw ramps to guide coffee & salted cream droplets past steam hazards into the ROAR cup across 8 stages!',
+    daily_free_plays: 2,
+    extra_play_cost_points: 20,
+    min_score_to_win: 260,
+    active: 1,
+  },
+  {
+    game_key: 'roarespressopipe',
+    title_vi: 'ROAR Espresso Pipe · Nối Ống Chiết Xuất',
+    title_en: 'ROAR Espresso Pipe · Copper Extraction',
+    subtitle_vi: 'Xoay các đoạn ống đồng, van áp suất & bộ trộn hương (Sữa, Cacao, Muối) để dẫn dòng chiết xuất từ máy pha tới ly chuẩn xác qua 6 màn!',
+    subtitle_en: 'Rotate copper extraction pipes, pressure valves & Milk/Cacao/Salt mixers to route flowing Espresso from boiler to ROAR cup across 6 stages!',
+    daily_free_plays: 2,
+    extra_play_cost_points: 20,
+    min_score_to_win: 260,
+    active: 1,
+  },
+  {
+    game_key: 'roarothello',
+    title_vi: 'ROAR Cờ Lật Bazan · Othello 8×8',
+    title_en: 'ROAR Basalt Reversi · 8×8 Othello',
+    subtitle_vi: 'Đấu trí bàn 8×8 lật quân Hạt Rang Đen và Hạt Vàng Champagne cùng 3 cấp độ AI Minimax, tranh chiếm 4 góc vàng để lật ngược thế cờ!',
+    subtitle_en: 'Classic 8×8 Basalt Roast vs Champagne Gold disc-flipping duel vs 3-tier Minimax AI — claim the 4 Golden Corners to turn the tide!',
+    daily_free_plays: 2,
+    extra_play_cost_points: 20,
+    min_score_to_win: 280,
     active: 1,
   },
 ];
@@ -5156,6 +5226,11 @@ export const DEFAULT_GAME_REWARDS: Omit<GameRewardRecord, 'id'>[] = [
     'roarnutsort',
     'roardarts',
     'roarrhythmchef',
+    'roaroanquan',
+    'roarludo',
+    'roardripdraw',
+    'roarespressopipe',
+    'roarothello',
   ] as const).flatMap((gk) => [
     {
       game_key: gk,

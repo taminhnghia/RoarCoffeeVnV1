@@ -91,6 +91,11 @@ const SHORT_GAME_LABELS: Record<GameKey, string> = {
   roarnutsort: 'ROAR Nut & Cacao Sort',
   roardarts: 'ROAR Dart Master 501',
   roarrhythmchef: 'ROAR Rhythm Chef Barista',
+  roaroanquan: 'ROAR Ô Ăn Quan Cao Nguyên',
+  roarludo: 'ROAR Cờ Cá Ngựa Hoàng Gia',
+  roardripdraw: 'ROAR Drip Draw Cốt Phin',
+  roarespressopipe: 'ROAR Espresso Pipe 9-Bar',
+  roarothello: 'ROAR Cờ Lật Bazan 8×8',
 };
 
 const REWARD_BAR_COLORS = ['#00552B', '#C6A667', '#16A34A', '#0284C7', '#9333EA'];

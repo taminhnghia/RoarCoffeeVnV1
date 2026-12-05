@@ -12,8 +12,10 @@ export const AdminWalletPointsPanel: React.FC<{ onGoProducts?: () => void }> = (
   const [members, setMembers] = useState<any[]>([]);
   const [transactions, setTransactions] = useState<any[]>([]);
   const [topupRequests, setTopupRequests] = useState<any[]>([]);
+  const [withdrawRequests, setWithdrawRequests] = useState<any[]>([]);
   const [approvalMode, setApprovalMode] = useState<'manual' | 'auto'>('manual');
   const [processingReqId, setProcessingReqId] = useState<number | null>(null);
+  const [processingWdrId, setProcessingWdrId] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
 
   const [selectedUserId, setSelectedUserId] = useState<number>(0);
@@ -26,9 +28,10 @@ export const AdminWalletPointsPanel: React.FC<{ onGoProducts?: () => void }> = (
   const loadWallets = async () => {
     setLoading(true);
     try {
-      const [res, reqRes] = await Promise.all([
+      const [res, reqRes, wdrRes] = await Promise.all([
         apiFetch('/api/admin/wallets'),
         apiFetch('/api/admin/wallet/requests'),
+        apiFetch('/api/admin/wallet/withdrawals'),
       ]);
       if (res.ok) {
         const d = await res.json();
@@ -46,6 +49,10 @@ export const AdminWalletPointsPanel: React.FC<{ onGoProducts?: () => void }> = (
       } else {
         const err = await reqRes.json().catch(() => ({}));
         if (err.error) showToast(err.error);
+      }
+      if (wdrRes.ok) {
+        const wd = await wdrRes.json();
+        setWithdrawRequests(Array.isArray(wd.withdrawals) ? wd.withdrawals : []);
       }
     } finally {
       setLoading(false);
@@ -92,6 +99,30 @@ export const AdminWalletPointsPanel: React.FC<{ onGoProducts?: () => void }> = (
       }
     } finally {
       setProcessingReqId(null);
+    }
+  };
+
+  const handleReviewWithdrawal = async (id: number, action: 'approve' | 'reject') => {
+    setProcessingWdrId(id);
+    try {
+      const res = await apiFetch(`/api/admin/wallet/withdrawals/${id}/${action}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (res.ok) {
+        showToast(
+          action === 'approve'
+            ? t('Đã xác nhận chuyển khoản rút Ví thành công & báo thành viên!', 'Withdrawal approved & member notified!')
+            : t('Đã từ chối yêu cầu rút & hoàn tiền 100% lại vào Ví thành viên.', 'Withdrawal declined & full balance refunded to member wallet.')
+        );
+        await Promise.all([loadWallets(), refreshUser()]);
+      } else {
+        showToast(d.error || t('Không thể xử lý yêu cầu rút tiền', 'Unable to process withdrawal request'));
+      }
+    } finally {
+      setProcessingWdrId(null);
     }
   };
 
@@ -295,6 +326,95 @@ export const AdminWalletPointsPanel: React.FC<{ onGoProducts?: () => void }> = (
                     >
                       <XCircle className="w-3.5 h-3.5" />
                       <span>{t('Từ chối', 'Reject')}</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Pending & Recent Withdrawal Requests */}
+      <div className="rounded-xl border border-slate-200 dark:border-[#2C4238] overflow-hidden">
+        <div className="px-4 py-3 bg-slate-50 dark:bg-[#1D2D26] border-b border-slate-200 dark:border-[#2C4238] flex items-center justify-between">
+          <h4 className="font-bold text-slate-900 dark:text-slate-50 flex items-center gap-2">
+            <Wallet className="w-4 h-4 text-[#00552B] dark:text-[#6EE7A8]" />
+            <span>{t('Yêu cầu Rút tiền Ví ROAR về Ngân hàng', 'Member Wallet Withdrawal Requests')}</span>
+            {withdrawRequests.filter((w) => w.status === 'pending').length > 0 && (
+              <span className="px-2 py-0.5 rounded-full bg-rose-100 dark:bg-rose-900/45 text-rose-700 dark:text-rose-300 text-[10px] font-bold">
+                {withdrawRequests.filter((w) => w.status === 'pending').length} {t('chờ chi', 'pending')}
+              </span>
+            )}
+          </h4>
+        </div>
+        {withdrawRequests.length === 0 ? (
+          <p className="p-4 text-slate-500 dark:text-slate-400 text-xs">
+            {t('Chưa có yêu cầu rút tiền nào từ thành viên.', 'No member withdrawal requests yet.')}
+          </p>
+        ) : (
+          <div className="divide-y divide-slate-100 dark:divide-[#263A31] max-h-72 overflow-y-auto">
+            {withdrawRequests.map((w) => (
+              <div key={w.id} className="p-3.5 flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-bold text-slate-900 dark:text-slate-50">{w.full_name || w.email}</span>
+                    {w.member_code && (
+                      <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-[#22342C] text-slate-600 dark:text-slate-300">
+                        {w.member_code}
+                      </span>
+                    )}
+                    <span className="font-mono text-[10px] text-[#00552B] dark:text-[#6EE7A8] font-semibold">{w.reference_code}</span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                        w.status === 'pending'
+                          ? 'bg-amber-100 dark:bg-amber-900/45 text-amber-800 dark:text-amber-300'
+                          : w.status === 'approved'
+                          ? 'bg-emerald-100 dark:bg-emerald-900/50 text-emerald-800 dark:text-emerald-300'
+                          : 'bg-red-100 dark:bg-red-900/45 text-red-700 dark:text-red-300'
+                      }`}
+                    >
+                      {w.status === 'pending'
+                        ? t('Chờ chuyển khoản', 'Pending Payout')
+                        : w.status === 'approved'
+                        ? t('Đã chuyển khoản', 'Paid')
+                        : t('Đã từ chối & hoàn Ví', 'Refunded')}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                    {t('Số tiền rút:', 'Amount:')}{' '}
+                    <strong className="font-mono text-rose-600 dark:text-rose-400">
+                      {Number(w.amount_vnd || 0).toLocaleString('vi-VN')}₫
+                    </strong>
+                    {' · '}
+                    <strong className="text-slate-900 dark:text-slate-100">{w.bank_name}</strong>
+                    {' · '}
+                    <span className="font-mono">{w.bank_account_number}</span>
+                    {' · '}
+                    <span>{w.bank_account_name}</span>
+                  </p>
+                  {w.note && <p className="text-[10.5px] text-slate-500 dark:text-slate-400">{t('Ghi chú:', 'Note:')} {w.note}</p>}
+                </div>
+
+                {w.status === 'pending' && (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={processingWdrId === w.id}
+                      onClick={() => handleReviewWithdrawal(w.id, 'approve')}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#00552B] text-white font-semibold hover:bg-[#004422] disabled:opacity-50 cursor-pointer"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>{t('Đã chuyển khoản — Duyệt', 'Mark Paid')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={processingWdrId === w.id}
+                      onClick={() => handleReviewWithdrawal(w.id, 'reject')}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-red-200 dark:border-red-700/60 text-red-600 dark:text-red-400 font-semibold hover:bg-red-50 dark:hover:bg-red-950/60 dark:bg-red-950/50 disabled:opacity-50 cursor-pointer"
+                    >
+                      <XCircle className="w-3.5 h-3.5" />
+                      <span>{t('Từ chối & Hoàn Ví', 'Reject & Refund')}</span>
                     </button>
                   </div>
                 )}

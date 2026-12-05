@@ -80,7 +80,7 @@ export function validatePublicWebhookUrl(rawUrl: string): { ok: boolean; error?:
 export async function dispatchOperationalAlert(
   db: Database.Database,
   payload: {
-    eventType: 'new_order' | 'wallet_topup' | 'low_stock' | 'cancel_return' | 'vietqr_reconciled' | 'test_alert';
+    eventType: 'new_order' | 'wallet_topup' | 'wallet_withdraw' | 'low_stock' | 'cancel_return' | 'vietqr_reconciled' | 'test_alert';
     title: string;
     message: string;
     meta?: Record<string, unknown>;
@@ -89,6 +89,7 @@ export async function dispatchOperationalAlert(
   const eventToggleMap: Record<string, string> = {
     new_order: 'ops_alert_new_order',
     wallet_topup: 'ops_alert_wallet_topup',
+    wallet_withdraw: 'ops_alert_wallet_topup',
     low_stock: 'ops_alert_low_stock',
     cancel_return: 'ops_alert_cancel_return',
   };

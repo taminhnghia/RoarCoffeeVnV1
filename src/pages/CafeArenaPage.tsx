@@ -48,9 +48,14 @@ interface ArenaScore {
 }
 
 const ARENA_GAMES = [
+  { key: 'roaroanquan', labelVi: 'ROAR Ô Ăn Quan Cao Nguyên — Dân Gian AI', labelEn: 'ROAR Highland Mancala', badge: 'NEW' },
+  { key: 'roarludo', labelVi: 'ROAR Cờ Cá Ngựa Hoàng Gia — Ludo 4 Linh Vật', labelEn: 'ROAR Royal Ludo', badge: 'NEW' },
+  { key: 'roardripdraw', labelVi: 'ROAR Drip Draw — Vẽ Đường Dẫn Cốt Phin', labelEn: 'ROAR Drip Draw', badge: 'NEW' },
+  { key: 'roarespressopipe', labelVi: 'ROAR Espresso Pipe — Nối Ống Chiết Xuất', labelEn: 'ROAR Espresso Pipe', badge: 'NEW' },
+  { key: 'roarothello', labelVi: 'ROAR Cờ Lật Bazan — Othello 8×8', labelEn: 'ROAR Basalt Othello', badge: 'NEW' },
   { key: 'roarsuika', labelVi: 'ROAR Suika Drop — Hợp Hạt Cà Phê', labelEn: 'ROAR Suika Drop', badge: 'HOT' },
   { key: 'roarpenalty', labelVi: 'ROAR Penalty King 3D — Sút Luân Lưu', labelEn: 'ROAR Penalty King 3D', badge: '3D' },
-  { key: 'roarnutsort', labelVi: 'ROAR Nut & Cacao Sort — Phân Loại Hạt', labelEn: 'ROAR Nut & Cacao Sort', badge: 'NEW' },
+  { key: 'roarnutsort', labelVi: 'ROAR Nut & Cacao Sort — Phân Loại Hạt', labelEn: 'ROAR Nut & Cacao Sort', badge: 'ASMR' },
   { key: 'roardarts', labelVi: 'ROAR Dart Master 501 — Phi Tiêu Quán', labelEn: 'ROAR Dart Master 501', badge: 'PUB' },
   { key: 'roarrhythmchef', labelVi: 'ROAR Rhythm Barista Chef — Phục Vụ Nhạc', labelEn: 'ROAR Rhythm Barista Chef', badge: 'MUSIC' },
   { key: 'neonsaber', labelVi: 'Neon Saber Beat — Chém Nhịp Điệu', labelEn: 'Neon Saber Beat', badge: 'PRO' },

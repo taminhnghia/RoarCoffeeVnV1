@@ -56,6 +56,11 @@ export const WEEKLY_FEATURED_GAMES: Array<{
   titleEn: string;
   bonusMultiplier: number;
 }> = [
+  { gameKey: 'roaroanquan', titleVi: 'ROAR Ô Ăn Quan Cao Nguyên', titleEn: 'ROAR Highland Mancala', bonusMultiplier: 2.0 },
+  { gameKey: 'roarludo', titleVi: 'ROAR Cờ Cá Ngựa Hoàng Gia', titleEn: 'ROAR Royal Ludo', bonusMultiplier: 2.0 },
+  { gameKey: 'roardripdraw', titleVi: 'ROAR Drip Draw · Vẽ Cốt Phin', titleEn: 'ROAR Drip Draw', bonusMultiplier: 2.0 },
+  { gameKey: 'roarespressopipe', titleVi: 'ROAR Espresso Pipe · Nối Ống', titleEn: 'ROAR Espresso Pipe', bonusMultiplier: 2.0 },
+  { gameKey: 'roarothello', titleVi: 'ROAR Cờ Lật Bazan 8×8', titleEn: 'ROAR Basalt Othello', bonusMultiplier: 2.0 },
   { gameKey: 'roarsuika', titleVi: 'ROAR Suika Drop · Ghép Hạt', titleEn: 'ROAR Suika Drop', bonusMultiplier: 2.0 },
   { gameKey: 'roarpenalty', titleVi: 'ROAR Penalty King 3D', titleEn: 'ROAR Penalty King 3D', bonusMultiplier: 2.0 },
   { gameKey: 'roarnutsort', titleVi: 'ROAR Nut & Cacao Sort', titleEn: 'ROAR Nut & Cacao Sort', bonusMultiplier: 1.8 },

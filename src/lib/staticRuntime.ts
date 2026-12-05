@@ -1043,7 +1043,12 @@ export async function handleStaticApiFallback(
     const phoneKey = normalizePhoneKey(phone);
     let referrer: StaticUserRecord | null = null;
     if (rawRefCode && policy.enabled) {
-      const candidate = state.users.find((u) => u.memberCode.toUpperCase() === rawRefCode) || null;
+      const candidate =
+        state.users.find(
+          (u) =>
+            u.memberCode.toUpperCase() === rawRefCode ||
+            String((u as any).referralCode || '').toUpperCase() === rawRefCode
+        ) || null;
       const isSelfRef =
         Boolean(candidate) &&
         (candidate!.email.toLowerCase() === email ||
@@ -1847,9 +1852,23 @@ export async function handleStaticApiFallback(
       }
       const lineTotalVnd = unitPriceVnd * qty;
       subtotal += lineTotalVnd;
+      const isDigitalVoucher = (() => {
+        const sub = String(p.sub_category || '').toLowerCase();
+        const slug = String(p.slug || '').toLowerCase();
+        const sku = String(resolvedSku || p.sku || '').toUpperCase();
+        if (sub === 'quà tặng merchandise' || slug.startsWith('merch-') || sku.startsWith('RC-MERCH-')) return false;
+        return (
+          sub === 'gift voucher' ||
+          sub.includes('voucher') ||
+          slug.startsWith('gift-voucher-') ||
+          slug.includes('voucher') ||
+          sku.startsWith('RC-GIFT-')
+        );
+      })();
       resolvedItems.push({
         id: Date.now() + Math.floor(Math.random() * 1000),
         product_id: p.id,
+        product_slug: String(p.slug || ''),
         sku: resolvedSku,
         product_name_vi: p.name_vi,
         product_name_en: p.name_en,
@@ -1859,13 +1878,16 @@ export async function handleStaticApiFallback(
         unit,
         unit_price_vnd: unitPriceVnd,
         line_total_vnd: lineTotalVnd,
+        is_digital_voucher: isDigitalVoucher,
       });
     }
+    const isVoucherOnlyOrder = resolvedItems.length > 0 && resolvedItems.every((ri: any) => ri.is_digital_voucher);
+    const hasDigitalVouchers = resolvedItems.some((ri: any) => ri.is_digital_voucher);
     const mergedSettings: Record<string, string> = {};
     for (const row of snap?.tables?.site_settings || []) mergedSettings[row.key] = row.value;
     Object.assign(mergedSettings, state.settingsOverlay);
     const shippingCalc = calculateShippingFee(subtotal, mergedSettings);
-    let shippingFee = shippingCalc.feeVnd;
+    let shippingFee = isVoucherOnlyOrder ? 0 : shippingCalc.feeVnd;
     let discountAmount = 0;
     let appliedVoucher = '';
     let redeemedGameClaim: any = null;
@@ -2053,6 +2075,46 @@ export async function handleStaticApiFallback(
         matchedClaim.redeemed_at = new Date().toISOString();
       }
     }
+    const issuedDispatches: any[] = [];
+    if (hasDigitalVouchers) {
+      const dispatchStatus = initialPaymentStatus === 'paid' ? 'active' : 'pending_payment';
+      const expiresAt = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString().slice(0, 19).replace('T', ' ');
+      let seq = 0;
+      for (const ri of resolvedItems as any[]) {
+        if (!ri.is_digital_voucher) continue;
+        const issueQty = Math.min(20, Math.max(1, Math.floor(ri.quantity || 1)));
+        for (let q = 0; q < issueQty; q++) {
+          seq += 1;
+          const seg = () => Math.random().toString(36).slice(2, 6).toUpperCase().padEnd(4, 'X');
+          issuedDispatches.push({
+            id: orderId + seq,
+            order_id: orderId,
+            order_number: orderNumber,
+            product_id: ri.product_id,
+            product_slug: ri.product_slug || '',
+            product_name_vi: ri.product_name_vi,
+            product_name_en: ri.product_name_en,
+            voucher_code: `ROAR-GIFT-${seg()}-${seg()}`,
+            purchase_mode: 'self',
+            delivery_channel: 'email',
+            sender_name: cleanCustomerName,
+            recipient_name: cleanCustomerName,
+            recipient_contact: cleanCustomerEmail || buyer.email || cleanCustomerPhone,
+            gift_message: String(body.notes || '').trim().slice(0, 240),
+            face_value_vnd: ri.unit_price_vnd,
+            status: dispatchStatus,
+            expires_at: expiresAt,
+          });
+        }
+      }
+    }
+
+    const maskedOrderDispatches = issuedDispatches.map((d) =>
+      d.status === 'pending_payment'
+        ? { ...d, voucher_code: 'ROAR-GIFT-••••-••••', is_code_masked: true }
+        : { ...d, is_code_masked: false }
+    );
+
     const newOrder = {
       id: orderId,
       order_number: orderNumber,
@@ -2071,7 +2133,7 @@ export async function handleStaticApiFallback(
       voucher_code: appliedVoucher,
       payment_method: paymentMethod,
       payment_status: initialPaymentStatus,
-      order_status: 'Pending',
+      order_status: isVoucherOnlyOrder && initialPaymentStatus === 'paid' ? 'Completed' : 'Pending',
       notes: [
         String(body.notes || '').trim(),
         redeemedGameClaim
@@ -2082,6 +2144,7 @@ export async function handleStaticApiFallback(
         .join(' '),
       created_at: new Date().toISOString().slice(0, 19).replace('T', ' '),
       items: resolvedItems,
+      gift_dispatches: issuedDispatches,
     };
     state.orders.unshift(newOrder);
 
@@ -2103,14 +2166,25 @@ export async function handleStaticApiFallback(
       });
     }
 
-    pushMemberNotification(state, buyer.id, {
-      title_vi: `Đã tiếp nhận đơn hàng ${orderNumber}${cashbackPts > 0 ? ` (+${cashbackPts.toLocaleString('vi-VN')} điểm)` : ''}`,
-      title_en: `Order ${orderNumber} received${cashbackPts > 0 ? ` (+${cashbackPts.toLocaleString('en-US')} pts)` : ''}`,
-      message_vi: `Đơn hàng trị giá ${total.toLocaleString('vi-VN')}₫ đã được ghi nhận.${cashbackPts > 0 ? ` Bạn nhận hoàn điểm ${cashbackPct}% (+${cashbackPts.toLocaleString('vi-VN')} điểm ROAR).` : ''}${pointsRedeemed > 0 ? ` Đã quy đổi ${pointsRedeemed.toLocaleString('vi-VN')} điểm (-${pointsDiscount.toLocaleString('vi-VN')}₫).` : ''}`,
-      message_en: `Your order of ${total.toLocaleString('en-US')} VND is confirmed.${cashbackPts > 0 ? ` Earned +${cashbackPts.toLocaleString('en-US')} pts (${cashbackPct}% cashback).` : ''}`,
-      category: 'order',
-      link_url: '/account?tab=orders',
-    });
+    if (issuedDispatches.length > 0 && initialPaymentStatus === 'paid') {
+      pushMemberNotification(state, buyer.id, {
+        title_vi: `Đã kích hoạt ${issuedDispatches.length} mã E-Voucher (${orderNumber})`,
+        title_en: `Activated ${issuedDispatches.length} E-Voucher code(s) (${orderNumber})`,
+        message_vi: `Thanh toán hoàn tất! Mã E-Voucher điện tử của bạn: ${issuedDispatches.map((d) => d.voucher_code).join(', ')}.`,
+        message_en: `Payment complete! Active E-Voucher code(s): ${issuedDispatches.map((d) => d.voucher_code).join(', ')}.`,
+        category: 'promo',
+        link_url: '/account?tab=vouchers',
+      });
+    } else {
+      pushMemberNotification(state, buyer.id, {
+        title_vi: `Đã tiếp nhận đơn hàng ${orderNumber}${cashbackPts > 0 ? ` (+${cashbackPts.toLocaleString('vi-VN')} điểm)` : ''}`,
+        title_en: `Order ${orderNumber} received${cashbackPts > 0 ? ` (+${cashbackPts.toLocaleString('en-US')} pts)` : ''}`,
+        message_vi: `Đơn hàng trị giá ${total.toLocaleString('vi-VN')}₫ đã được ghi nhận.${cashbackPts > 0 ? ` Bạn nhận hoàn điểm ${cashbackPct}% (+${cashbackPts.toLocaleString('vi-VN')} điểm ROAR).` : ''}${pointsRedeemed > 0 ? ` Đã quy đổi ${pointsRedeemed.toLocaleString('vi-VN')} điểm (-${pointsDiscount.toLocaleString('vi-VN')}₫).` : ''}`,
+        message_en: `Your order of ${total.toLocaleString('en-US')} VND is confirmed.${cashbackPts > 0 ? ` Earned +${cashbackPts.toLocaleString('en-US')} pts (${cashbackPct}% cashback).` : ''}`,
+        category: 'order',
+        link_url: issuedDispatches.length > 0 ? '/account?tab=vouchers' : '/account?tab=orders',
+      });
+    }
 
     // 2-Tier Referral Commissions (F1 Direct 5%-12% & F2 Indirect 2%-5%)
     if (refPolicy.enabled && total > 0 && buyer.referredByUserId) {
@@ -2255,7 +2329,19 @@ export async function handleStaticApiFallback(
         pointsDiscount,
         shippingFee,
         paymentMethod: newOrder.payment_method,
+        paymentStatus: newOrder.payment_status,
+        orderStatus: newOrder.order_status,
+        walletBalanceVnd: buyer.walletBalance ?? 0,
         customerEmail: newOrder.customer_email,
+      },
+      giftDispatches: maskedOrderDispatches,
+      updatedWalletBalanceVnd: buyer.walletBalance ?? 0,
+      updatedPoints: {
+        available: buyer.points ?? 0,
+        pending: 0,
+        redeemed: 0,
+        expired: 0,
+        expiringSoon: 0,
       },
       membership: {
         isNewMember: resolvedCustomer.isNewMember,
@@ -2590,6 +2676,14 @@ export async function handleStaticApiFallback(
           customerPhone: finalSenderPhone,
         },
         dispatches: maskDispatches(dispatches),
+        updatedWalletBalanceVnd: authU?.walletBalance ?? member.walletBalance ?? 0,
+        updatedPoints: {
+          available: authU?.points ?? member.points ?? 0,
+          pending: 0,
+          redeemed: 0,
+          expired: 0,
+          expiringSoon: 0,
+        },
         membership: {
           isNewMember,
           matchedExisting,
@@ -4764,12 +4858,127 @@ export async function handleStaticApiFallback(
       if (changed) writeState(state);
     }
     const transactions = state.walletTransactions.filter((t) => t.user_id === me.id).slice(0, 50);
+    const allTopupReqs = (state.settingsOverlay._wallet_requests ? JSON.parse(state.settingsOverlay._wallet_requests) : []) as any[];
+    const allWithdrawReqs = (state.settingsOverlay._wallet_withdrawals ? JSON.parse(state.settingsOverlay._wallet_withdrawals) : []) as any[];
     return jsonResponse({
       walletBalance: me.walletBalance ?? 0,
       walletBalanceVnd: me.walletBalance ?? 0,
       points: { available: me.points ?? 120, pending: 0, redeemed: 0 },
+      approvalMode: state.settingsOverlay.wallet_approval_mode === 'auto' ? 'auto' : 'manual',
       transactions,
+      topupRequests: allTopupReqs.filter((r) => r.user_id === me.id).slice(0, 20),
+      withdrawRequests: allWithdrawReqs.filter((r) => r.user_id === me.id).slice(0, 20),
     });
+  }
+
+  if (pathname === '/api/wallet/withdraw' && method === 'POST') {
+    const me = resolveTokenUser(headers, state);
+    if (!me) return jsonResponse({ error: 'Vui lòng đăng nhập.' }, 401);
+    const amountVnd = Math.floor(Number(body?.amountVnd || 0));
+    const bankName = String(body?.bankName || '').trim().slice(0, 80);
+    const bankAccountNumber = String(body?.bankAccountNumber || '').trim().replace(/\s+/g, '').slice(0, 40);
+    const bankAccountName = String(body?.bankAccountName || '').trim().toUpperCase().slice(0, 100);
+    const note = String(body?.note || '').trim().slice(0, 200);
+    if (!Number.isFinite(amountVnd) || amountVnd < 100000) {
+      return jsonResponse({ error: 'Số tiền rút tối thiểu là 100.000₫.' }, 400);
+    }
+    if (!bankName || bankAccountNumber.length < 6 || !bankAccountName) {
+      return jsonResponse({ error: 'Vui lòng điền đầy đủ Ngân hàng, Số tài khoản và Tên chủ tài khoản.' }, 400);
+    }
+    if ((me.walletBalance ?? 0) < amountVnd) {
+      return jsonResponse({ error: 'Số dư Ví ROAR không đủ để thực hiện yêu cầu rút tiền này.' }, 400);
+    }
+    const refCode = `WDR-${Date.now().toString(36).toUpperCase()}`;
+    me.walletBalance = Math.max(0, (me.walletBalance ?? 0) - amountVnd);
+    const withdrawals = (state.settingsOverlay._wallet_withdrawals ? JSON.parse(state.settingsOverlay._wallet_withdrawals) : []) as any[];
+    const wReq = {
+      id: Date.now(),
+      user_id: me.id,
+      full_name: me.fullName,
+      email: me.email,
+      member_code: me.memberCode,
+      amount_vnd: amountVnd,
+      bank_name: bankName,
+      bank_account_number: bankAccountNumber,
+      bank_account_name: bankAccountName,
+      note,
+      reference_code: refCode,
+      status: 'pending',
+      created_at: new Date().toISOString(),
+    };
+    withdrawals.unshift(wReq);
+    state.settingsOverlay._wallet_withdrawals = JSON.stringify(withdrawals);
+    state.walletTransactions.unshift({
+      id: Date.now() + 1,
+      user_id: me.id,
+      tx_type: 'spend',
+      amount_vnd: amountVnd,
+      bonus_vnd: 0,
+      bonus_pct: 0,
+      points_delta: 0,
+      note: `Yêu cầu rút Ví về ${bankName} (${bankAccountNumber} · ${bankAccountName})`,
+      reference_code: refCode,
+      created_at: new Date().toISOString(),
+    });
+    pushMemberNotification(state, me.id, {
+      title_vi: `Đã gửi yêu cầu rút ${amountVnd.toLocaleString('vi-VN')}₫ (${refCode})`,
+      title_en: `Withdrawal request submitted (${refCode})`,
+      message_vi: `Yêu cầu rút về ${bankName} (${bankAccountNumber}) đang chờ kế toán ROAR xử lý.`,
+      message_en: `Withdrawal to ${bankName} (${bankAccountNumber}) is pending accounting approval.`,
+      category: 'loyalty',
+      link_url: '/account?tab=wallet',
+    });
+    writeState(state);
+    return jsonResponse({
+      ok: true,
+      status: 'pending',
+      requestId: wReq.id,
+      referenceCode: refCode,
+      amountVnd,
+      walletBalanceVnd: me.walletBalance,
+    });
+  }
+
+  if (pathname === '/api/admin/wallet/withdrawals' && method === 'GET') {
+    const adminCheck = requireStaticAdmin(state, headers);
+    if (!adminCheck.ok) return adminCheck.response;
+    const withdrawals = (state.settingsOverlay._wallet_withdrawals ? JSON.parse(state.settingsOverlay._wallet_withdrawals) : []) as any[];
+    return jsonResponse({ withdrawals });
+  }
+
+  const wdrActionMatch = pathname.match(/^\/api\/admin\/wallet\/withdrawals\/(\d+)\/(approve|reject)$/);
+  if (wdrActionMatch && method === 'POST') {
+    const adminCheck = requireStaticAdmin(state, headers);
+    if (!adminCheck.ok) return adminCheck.response;
+    const reqId = Number(wdrActionMatch[1]);
+    const action = wdrActionMatch[2];
+    const withdrawals = (state.settingsOverlay._wallet_withdrawals ? JSON.parse(state.settingsOverlay._wallet_withdrawals) : []) as any[];
+    const item = withdrawals.find((w) => Number(w.id) === reqId);
+    if (!item) return jsonResponse({ error: 'Không tìm thấy yêu cầu rút tiền.' }, 404);
+    if (item.status !== 'pending') return jsonResponse({ error: 'Yêu cầu này đã được xử lý trước đó.' }, 400);
+    item.status = action === 'approve' ? 'approved' : 'rejected';
+    item.reviewed_at = new Date().toISOString();
+    if (action === 'reject') {
+      const targetUser = state.users.find((u) => u.id === item.user_id);
+      if (targetUser) {
+        targetUser.walletBalance = (targetUser.walletBalance ?? 0) + Number(item.amount_vnd || 0);
+        state.walletTransactions.unshift({
+          id: Date.now(),
+          user_id: targetUser.id,
+          tx_type: 'refund',
+          amount_vnd: Number(item.amount_vnd || 0),
+          bonus_vnd: 0,
+          bonus_pct: 0,
+          points_delta: 0,
+          note: `Hoàn tiền vào Ví do từ chối yêu cầu rút (${item.reference_code})`,
+          reference_code: `REFUND-${item.reference_code}`,
+          created_at: new Date().toISOString(),
+        });
+      }
+    }
+    state.settingsOverlay._wallet_withdrawals = JSON.stringify(withdrawals);
+    writeState(state);
+    return jsonResponse({ ok: true });
   }
 
   if (pathname === '/api/wallet/convert-points' && method === 'POST') {
@@ -4840,7 +5049,11 @@ export async function handleStaticApiFallback(
     const bonusAmount = Math.round((amount * bonusPct) / 100);
     const totalCredit = amount + bonusAmount;
     const bonusPoints = Math.floor(totalCredit / 10000);
-    const refCode = `TOPUP-${Date.now().toString(36).toUpperCase()}`;
+    const refCode =
+      String(body?.referenceCode || `TOPUP-${Date.now().toString(36).toUpperCase()}`)
+        .trim()
+        .replace(/[^A-Za-z0-9_-]/g, '')
+        .slice(0, 64) || `TOPUP-${Date.now().toString(36).toUpperCase()}`;
     const approvalMode = state.settingsOverlay.wallet_approval_mode === 'auto' ? 'auto' : 'manual';
     const requests = (state.settingsOverlay._wallet_requests ? JSON.parse(state.settingsOverlay._wallet_requests) : []) as any[];
 
@@ -5937,10 +6150,15 @@ export async function handleStaticApiFallback(
   const refValMatch = pathname.match(/^\/api\/referrals\/validate\/([^/]+)$/);
   if (refValMatch && method === 'GET') {
     const code = decodeURIComponent(refValMatch[1]).trim().toUpperCase();
-    const matched = state.users.find((u) => u.memberCode.toUpperCase() === code) || { fullName: 'Thành viên ROAR', memberCode: code };
+    const matched = state.users.find(
+      (u) =>
+        u.memberCode.toUpperCase() === code ||
+        String((u as any).referralCode || '').toUpperCase() === code
+    );
+    if (!matched) return jsonResponse({ valid: false }, 404);
     return jsonResponse({
       valid: true,
-      referralCode: code,
+      referralCode: (matched as any).referralCode || matched.memberCode,
       referrerName: matched.fullName,
       discountVnd: 50000,
       voucherCode: 'ROARREF50K',

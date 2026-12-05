@@ -10,6 +10,8 @@ import {
   Boxes,
   Briefcase,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Clock,
   Compass,
   Database,
@@ -181,6 +183,15 @@ export const AdminCmsPage: React.FC = () => {
   const [section, setSection] = useState<CmsSection>(requestedSectionParam || 'overview');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarQuery, setSidebarQuery] = useState('');
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>(() => {
+    try {
+      const saved = window.localStorage.getItem('roar_admin_sidebar_collapsed');
+      if (saved) return JSON.parse(saved);
+    } catch {
+      // ignore storage errors
+    }
+    return { b2b_partners: true, content_system: true };
+  });
 
   // Core Admin Datasets
   const [overview, setOverview] = useState<any>(null);
@@ -994,60 +1005,80 @@ export const AdminCmsPage: React.FC = () => {
     );
   }
 
-  // Sidebar Menu Definition (WordPress + WooCommerce grouped & RBAC filtered)
+  // Sidebar Menu Definition — 7 logical, collapsible operational categories (RBAC filtered)
   const rawNavGroups: Array<{
+    groupKey: string;
     groupLabel: string;
     items: Array<{ id: CmsSection; label: string; icon: React.ReactNode; count?: number }>;
   }> = [
     {
-      groupLabel: t('Bảng tin', 'Workspace'),
-      items: [{ id: 'overview', label: t('Tổng quan', 'Dashboard'), icon: <LayoutDashboard className="w-4 h-4" /> }],
-    },
-    {
-      groupLabel: t('Nội dung (WordPress)', 'Content (WordPress)'),
+      groupKey: 'overview_ops',
+      groupLabel: t('Tổng quan & Điều hành', 'Executive & Operations'),
       items: [
-        {
-          id: 'pages',
-          label: t('Trang con Website', 'Storefront Pages'),
-          icon: <FileEdit className="w-4 h-4" />,
-          count: cmsPagesList.length,
-        },
-        { id: 'posts', label: t('Bài viết', 'Posts'), icon: <FileText className="w-4 h-4" />, count: articles.length },
-        {
-          id: 'media',
-          label: t('Thư viện ảnh', 'Media Library'),
-          icon: <ImageIcon className="w-4 h-4" />,
-          count: mediaAssets.length,
-        },
+        { id: 'overview', label: t('Tổng quan hệ thống', 'Dashboard Overview'), icon: <LayoutDashboard className="w-4 h-4" /> },
+        { id: 'ops_center', label: t('Trung tâm Vận hành (/ops)', 'Real-Time Ops Center'), icon: <TrendingUp className="w-4 h-4" /> },
+        { id: 'roastery_pnl', label: t('Lãi/Lỗ Rang & Dự báo Kho', 'Roastery P&L & Forecast'), icon: <TrendingUp className="w-4 h-4" /> },
       ],
     },
     {
-      groupLabel: t('Cửa hàng (WooCommerce)', 'Store (WooCommerce)'),
+      groupKey: 'sales_orders',
+      groupLabel: t('Bán hàng & Đơn hàng', 'Sales & Orders'),
       items: [
-        { id: 'ops_center', label: t('Vận hành Kho & Doanh thu (/ops)', 'Real-Time Ops & Revenue'), icon: <TrendingUp className="w-4 h-4" /> },
-        { id: 'products', label: t('Sản phẩm', 'Products'), icon: <Package className="w-4 h-4" />, count: products.length },
-        { id: 'inventory', label: t('Quản lý Tồn kho', 'Inventory Control'), icon: <Boxes className="w-4 h-4" /> },
         { id: 'orders', label: t('Đơn hàng', 'Orders'), icon: <ShoppingCart className="w-4 h-4" />, count: orders.length },
         { id: 'mini_pos', label: t('Mini POS Tại Quầy', 'Showroom Mini POS'), icon: <QrCode className="w-4 h-4" /> },
-        { id: 'ops_automation', label: t('Đối Soát VietQR & Cảnh Báo', 'VietQR & Ops Alerts'), icon: <Webhook className="w-4 h-4" /> },
+        { id: 'delivery_pod', label: t('Điều phối Giao & Ký nhận POD', 'Delivery Dispatch & POD'), icon: <Truck className="w-4 h-4" /> },
+        { id: 'ops_automation', label: t('Đối soát VietQR & Cảnh báo', 'VietQR & Ops Alerts'), icon: <Webhook className="w-4 h-4" /> },
+        { id: 'nps', label: t('Khảo sát Hài lòng & NPS', 'NPS & Satisfaction'), icon: <HeartHandshake className="w-4 h-4" /> },
+      ],
+    },
+    {
+      groupKey: 'catalog_roastery',
+      groupLabel: t('Sản phẩm, Kho & Xưởng Rang', 'Products, Stock & Roastery'),
+      items: [
+        { id: 'products', label: t('Sản phẩm', 'Products'), icon: <Package className="w-4 h-4" />, count: products.length },
+        { id: 'combos', label: t('Combo & Bộ Quà tặng', 'Combos & Bundles'), icon: <PackageCheck className="w-4 h-4" /> },
+        { id: 'inventory', label: t('Quản lý Tồn kho', 'Inventory Control'), icon: <Boxes className="w-4 h-4" /> },
+        { id: 'fefo_board', label: t('Độ Tươi Kho & Xuất FEFO', 'Freshness & FEFO Board'), icon: <Clock className="w-4 h-4" /> },
+        { id: 'suppliers_po', label: t('Nhà Cung Cấp & Nhập Kho', 'Suppliers & Purchase Orders'), icon: <PackageCheck className="w-4 h-4" /> },
+        { id: 'batch_labels', label: t('In Tem Mẻ Rang & Mã QR', 'Batch Label & QR Printer'), icon: <Printer className="w-4 h-4" /> },
+        { id: 'roast_qc', label: t('SCA Cupping & Đường Cong Rang', 'SCA Cupping & Roast QC'), icon: <TrendingUp className="w-4 h-4" /> },
+        { id: 'coa_center', label: t('Chứng Thư Chất Lượng COA', 'Digital COA Certificates'), icon: <FileText className="w-4 h-4" /> },
+      ],
+    },
+    {
+      groupKey: 'members_loyalty',
+      groupLabel: t('Thành viên, Ví & Loyalty', 'Members, Wallet & Loyalty'),
+      items: [
         {
           id: 'customers',
-          label: t('Khách hàng & Điểm', 'Customers & Points'),
+          label: t('Khách hàng, Ví & Điểm', 'Customers, Wallet & Points'),
           icon: <Users className="w-4 h-4" />,
           count: customers.length,
         },
-        { id: 'notifications', label: t('Thông báo & Đẩy', 'Broadcast & Push'), icon: <Megaphone className="w-4 h-4" /> },
+        {
+          id: 'growth',
+          label: t('Giới thiệu F1/F2 · Sổ Điểm · Định kỳ', 'F1/F2 Referral · Points · Subs'),
+          icon: <RefreshCw className="w-4 h-4" />,
+        },
         { id: 'crm', label: t('CSKH Tự động (CRM)', 'CRM Automation'), icon: <HeartHandshake className="w-4 h-4" /> },
-        { id: 'promotions', label: t('Khuyến mãi', 'Promotions'), icon: <Tag className="w-4 h-4" />, count: promotions.length },
-        { id: 'combos', label: t('Combo & Quà tặng', 'Combos & Bundles'), icon: <PackageCheck className="w-4 h-4" /> },
-        { id: 'growth', label: t('Định kỳ · Mẻ rang · Referral', 'Subscriptions · Trace · Referral'), icon: <RefreshCw className="w-4 h-4" /> },
-        { id: 'games', label: t('Game & Quà tặng', 'Games & Gifts'), icon: <Gamepad2 className="w-4 h-4" /> },
-        { id: 'roar_gift', label: t('ROAR Gift V2 CMS', 'ROAR Gift V2 CMS'), icon: <Gift className="w-4 h-4" /> },
-        { id: 'roar_cube', label: t('ROAR Cube 3D CMS', 'ROAR Cube 3D CMS'), icon: <Boxes className="w-4 h-4" /> },
+        { id: 'notifications', label: t('Thông báo & Đẩy tin', 'Broadcast & Push Alerts'), icon: <Megaphone className="w-4 h-4" /> },
+        { id: 'rma_support', label: t('Hỗ trợ RMA & Lịch Cupping', 'RMA Tickets & Cupping'), icon: <HeartHandshake className="w-4 h-4" /> },
       ],
     },
     {
-      groupLabel: t('Đối tác & Hệ thống', 'Partners & System'),
+      groupKey: 'marketing_games',
+      groupLabel: t('Marketing, Quà tặng & Game', 'Marketing, Gifts & Games'),
+      items: [
+        { id: 'promotions', label: t('Khuyến mãi & Voucher', 'Promotions & Vouchers'), icon: <Tag className="w-4 h-4" />, count: promotions.length },
+        { id: 'games', label: t('ROAR Play & Win (79 Games)', 'ROAR Play & Win (79 Games)'), icon: <Gamepad2 className="w-4 h-4" /> },
+        { id: 'roar_gift', label: t('ROAR Gift V2 CMS', 'ROAR Gift V2 CMS'), icon: <Gift className="w-4 h-4" /> },
+        { id: 'roar_cube', label: t('ROAR Cube 3D CMS', 'ROAR Cube 3D CMS'), icon: <Boxes className="w-4 h-4" /> },
+        { id: 'short_links', label: t('Rút gọn Link (/s/)', 'Short URL Tool (/s/)'), icon: <Link2 className="w-4 h-4" /> },
+      ],
+    },
+    {
+      groupKey: 'b2b_partners',
+      groupLabel: t('Đối tác B2B & Đại lý', 'B2B Partners & Wholesale'),
       items: [
         {
           id: 'distributors',
@@ -1061,96 +1092,41 @@ export const AdminCmsPage: React.FC = () => {
           icon: <Briefcase className="w-4 h-4" />,
           count: inquiries.length + newsletterSubscribers.length,
         },
+        { id: 'sample_pipeline', label: t('Bộ Mẫu Thử Quán (CRM)', 'B2B Sample Kit Pipeline'), icon: <Package className="w-4 h-4" /> },
+        { id: 'supply_contracts', label: t('Hợp Đồng Khóa Giá Hạt', 'Supply Contracts & Price Lock'), icon: <Lock className="w-4 h-4" /> },
+        { id: 'b2b_credit', label: t('Công Nợ & Hóa Đơn VAT B2B', 'B2B Credit & VAT Invoices'), icon: <Briefcase className="w-4 h-4" /> },
+        { id: 'partner_kit', label: t('Kho Tài Liệu & Media Kit', 'Partner Media Kit Vault'), icon: <Archive className="w-4 h-4" /> },
+        { id: 'esg_impact', label: t('Chứng Nhận Bền Vững ESG', 'ESG Impact Certificates'), icon: <Shield className="w-4 h-4" /> },
+      ],
+    },
+    {
+      groupKey: 'content_system',
+      groupLabel: t('Nội dung & Hệ thống', 'Content & System'),
+      items: [
         {
-          id: 'nps',
-          label: t('Khảo sát Hài lòng & NPS', 'NPS & Satisfaction'),
-          icon: <HeartHandshake className="w-4 h-4" />,
+          id: 'pages',
+          label: t('Trang con Website', 'Storefront Pages'),
+          icon: <FileEdit className="w-4 h-4" />,
+          count: cmsPagesList.length,
         },
+        { id: 'posts', label: t('Bài viết Kiến thức', 'Journal Posts'), icon: <FileText className="w-4 h-4" />, count: articles.length },
         {
-          id: 'suppliers_po',
-          label: t('Nhà Cung Cấp & Phiếu Nhập Kho', 'Suppliers & Purchase Orders'),
-          icon: <PackageCheck className="w-4 h-4" />,
+          id: 'media',
+          label: t('Thư viện ảnh', 'Media Library'),
+          icon: <ImageIcon className="w-4 h-4" />,
+          count: mediaAssets.length,
         },
-        {
-          id: 'roastery_pnl',
-          label: t('Lãi/Lỗ Rang & Dự Báo Kho', 'Roastery P&L & Forecast'),
-          icon: <TrendingUp className="w-4 h-4" />,
-        },
-        {
-          id: 'batch_labels',
-          label: t('In Tem Mẻ Rang & Mã QR', 'Batch Label & QR Printer'),
-          icon: <Printer className="w-4 h-4" />,
-        },
-        {
-          id: 'coa_center',
-          label: t('Chứng Thư Chất Lượng COA', 'Digital COA Certificates'),
-          icon: <FileText className="w-4 h-4" />,
-        },
-        {
-          id: 'roast_qc',
-          label: t('SCA Cupping & Đường Cong Rang', 'SCA Cupping & Roast Curve QC'),
-          icon: <TrendingUp className="w-4 h-4" />,
-        },
-        {
-          id: 'fefo_board',
-          label: t('Độ Tươi Kho & Xuất FEFO', 'Roast Freshness & FEFO Board'),
-          icon: <Clock className="w-4 h-4" />,
-        },
-        {
-          id: 'sample_pipeline',
-          label: t('Bộ Mẫu Thử Quán (CRM)', 'B2B Sample Kit Pipeline'),
-          icon: <Package className="w-4 h-4" />,
-        },
-        {
-          id: 'supply_contracts',
-          label: t('Hợp Đồng Khóa Giá Hạt B2B', 'Supply Contracts & Price Lock'),
-          icon: <Lock className="w-4 h-4" />,
-        },
-        {
-          id: 'delivery_pod',
-          label: t('Điều Phối Giao & Ký Nhận POD', 'Delivery Dispatch & POD'),
-          icon: <Truck className="w-4 h-4" />,
-        },
-        {
-          id: 'partner_kit',
-          label: t('Kho Tài Liệu & Media Kit Đối Tác', 'Partner Media Kit Vault'),
-          icon: <Archive className="w-4 h-4" />,
-        },
-        {
-          id: 'esg_impact',
-          label: t('Chứng Nhận Bền Vững ESG', 'ESG Impact Certificates'),
-          icon: <Shield className="w-4 h-4" />,
-        },
-        {
-          id: 'b2b_credit',
-          label: t('Công Nợ & Hóa Đơn VAT B2B', 'B2B Credit & VAT Invoices'),
-          icon: <Briefcase className="w-4 h-4" />,
-        },
-        {
-          id: 'rma_support',
-          label: t('Hỗ Trợ RMA & Lịch Cupping', 'RMA Tickets & Cupping'),
-          icon: <HeartHandshake className="w-4 h-4" />,
-        },
-        {
-          id: 'short_links',
-          label: t('Rút gọn Link roarcoffee.vn/s/', 'Short URL Tool (/s/)'),
-          icon: <Link2 className="w-4 h-4" />,
-        },
-        {
-          id: 'audit_log',
-          label: t('Nhật Ký Kiểm Toán (Audit Log)', 'Admin Audit Log'),
-          icon: <ShieldAlert className="w-4 h-4" />,
-        },
-        { id: 'brand', label: t('Linh vật & Vùng trồng', 'Mascots & Origins'), icon: <Compass className="w-4 h-4" /> },
         { id: 'hero', label: t('Banner Danh mục & Hero', 'Category Banners & Hero'), icon: <ImageIcon className="w-4 h-4" /> },
         { id: 'menus', label: t('Menu & Danh mục', 'Menus & Categories'), icon: <Menu className="w-4 h-4" /> },
+        { id: 'brand', label: t('Linh vật & Vùng trồng', 'Mascots & Origins'), icon: <Compass className="w-4 h-4" /> },
         { id: 'settings', label: t('Cài đặt Website', 'Site Settings'), icon: <Settings className="w-4 h-4" /> },
         {
           id: 'team',
-          label: t('Phân quyền thành viên', 'Team & RBAC'),
+          label: t('Phân quyền Thành viên', 'Team & RBAC'),
           icon: <Shield className="w-4 h-4" />,
           count: teamAdmins.length || undefined,
         },
+        { id: 'audit_log', label: t('Nhật Ký Kiểm Toán (Audit)', 'Admin Audit Log'), icon: <ShieldAlert className="w-4 h-4" /> },
       ],
     },
   ];
@@ -1192,9 +1168,48 @@ export const AdminCmsPage: React.FC = () => {
   const activeNavItem = navGroups.flatMap((g) => g.items).find((i) => i.id === resolvedSection);
   const currentRolePreset = getRolePreset(user.adminRole);
 
+  const toggleGroupCollapse = (groupKey: string) => {
+    setCollapsedGroups((prev) => {
+      const next = { ...prev, [groupKey]: !prev[groupKey] };
+      try {
+        window.localStorage.setItem('roar_admin_sidebar_collapsed', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  const allGroupsCollapsed = navGroups.length > 0 && navGroups.every((g) => Boolean(collapsedGroups[g.groupKey]));
+  const toggleAllGroups = () => {
+    const next: Record<string, boolean> = {};
+    const shouldCollapse = !allGroupsCollapsed;
+    for (const g of navGroups) {
+      next[g.groupKey] = shouldCollapse;
+    }
+    setCollapsedGroups(next);
+    try {
+      window.localStorage.setItem('roar_admin_sidebar_collapsed', JSON.stringify(next));
+    } catch {
+      // ignore
+    }
+  };
+
   const selectSection = (nextSection: CmsSection) => {
     setSection(nextSection);
     setMobileMenuOpen(false);
+    const parentGrp = navGroups.find((g) => g.items.some((i) => i.id === nextSection));
+    if (parentGrp && collapsedGroups[parentGrp.groupKey]) {
+      setCollapsedGroups((prev) => {
+        const next = { ...prev, [parentGrp.groupKey]: false };
+        try {
+          window.localStorage.setItem('roar_admin_sidebar_collapsed', JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+    }
     setSearchParams((prev) => {
       const sp = new URLSearchParams(prev);
       sp.set('section', nextSection);
@@ -1208,7 +1223,12 @@ export const AdminCmsPage: React.FC = () => {
     .map((grp) => ({
       ...grp,
       items: normalizedSidebarQuery
-        ? grp.items.filter((item) => item.label.toLowerCase().includes(normalizedSidebarQuery) || item.id.toLowerCase().includes(normalizedSidebarQuery))
+        ? grp.items.filter(
+            (item) =>
+              item.label.toLowerCase().includes(normalizedSidebarQuery) ||
+              item.id.toLowerCase().includes(normalizedSidebarQuery) ||
+              grp.groupLabel.toLowerCase().includes(normalizedSidebarQuery)
+          )
         : grp.items,
     }))
     .filter((grp) => grp.items.length > 0);
@@ -1229,8 +1249,8 @@ export const AdminCmsPage: React.FC = () => {
         </button>
       </div>
 
-      {/* Quick Module Search Filter (Instant Jump on Mobile & Desktop) */}
-      <div className="px-3 pt-3 pb-1 shrink-0">
+      {/* Quick Module Search Filter + Expand/Collapse All */}
+      <div className="px-3 pt-3 pb-1.5 shrink-0 space-y-1.5">
         <div className="relative">
           <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
@@ -1251,51 +1271,87 @@ export const AdminCmsPage: React.FC = () => {
             </button>
           )}
         </div>
+        {!normalizedSidebarQuery && (
+          <div className="flex items-center justify-between px-1 text-[10px] text-slate-400">
+            <span>{t(`${navGroups.length} nhóm · ${permittedSectionIds.length} phân hệ`, `${navGroups.length} groups · ${permittedSectionIds.length} modules`)}</span>
+            <button
+              type="button"
+              onClick={toggleAllGroups}
+              className="text-[#C6A667] hover:underline font-semibold cursor-pointer"
+            >
+              {allGroupsCollapsed ? t('Mở tất cả', 'Expand all') : t('Thu gọn', 'Collapse all')}
+            </button>
+          </div>
+        )}
       </div>
 
-      <div className="flex-1 overflow-y-auto py-3 px-2.5 space-y-5">
+      <div className="flex-1 overflow-y-auto py-2 px-2.5 space-y-2">
         {filteredNavGroups.length === 0 ? (
           <p className="px-3 py-6 text-center text-xs text-slate-400">
             {t('Không tìm thấy mục phù hợp.', 'No matching CMS modules.')}
           </p>
         ) : (
-          filteredNavGroups.map((grp) => (
-            <div key={grp.groupLabel} className="space-y-1">
-              <p className="px-2.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">{grp.groupLabel}</p>
-              <div className="space-y-0.5">
-                {grp.items.map((item) => {
-                  const active = resolvedSection === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => {
-                        setSidebarQuery('');
-                        selectSection(item.id);
-                      }}
-                      className={`w-full min-h-[42px] lg:min-h-[36px] flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
-                        active ? 'bg-[#00552B] text-white' : 'text-slate-200 hover:bg-white/10 hover:text-white'
-                      }`}
-                    >
-                      <span className="flex items-center gap-2.5 truncate">
-                        {item.icon}
-                        <span className="truncate">{item.label}</span>
-                      </span>
-                      {item.count !== undefined && (
-                        <span
-                          className={`px-1.5 py-0.5 rounded text-[10px] font-mono tabular-nums ${
-                            active ? 'bg-white/20 text-white' : 'bg-white/12 text-slate-200'
+          filteredNavGroups.map((grp) => {
+            const hasActiveItem = grp.items.some((i) => i.id === resolvedSection);
+            const isCollapsed = !normalizedSidebarQuery && !hasActiveItem && Boolean(collapsedGroups[grp.groupKey]);
+            return (
+              <div key={grp.groupKey} className="rounded-lg bg-white/[0.02] border border-white/[0.05] overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => toggleGroupCollapse(grp.groupKey)}
+                  className="w-full px-2.5 py-2 flex items-center justify-between gap-2 text-left hover:bg-white/[0.05] transition-colors cursor-pointer"
+                >
+                  <span className="flex items-center gap-1.5 min-w-0">
+                    {isCollapsed ? (
+                      <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    ) : (
+                      <ChevronDown className="w-3.5 h-3.5 text-[#C6A667] shrink-0" />
+                    )}
+                    <span className="text-[10.5px] font-bold uppercase tracking-wider text-slate-300 truncate">
+                      {grp.groupLabel}
+                    </span>
+                  </span>
+                  <span className="px-1.5 py-0.5 rounded bg-white/8 text-[9.5px] font-mono text-slate-400 shrink-0 tabular-nums">
+                    {grp.items.length}
+                  </span>
+                </button>
+                {!isCollapsed && (
+                  <div className="px-1.5 pb-1.5 space-y-0.5">
+                    {grp.items.map((item) => {
+                      const active = resolvedSection === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            setSidebarQuery('');
+                            selectSection(item.id);
+                          }}
+                          className={`w-full min-h-[40px] lg:min-h-[34px] flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                            active ? 'bg-[#00552B] text-white shadow-sm' : 'text-slate-200 hover:bg-white/10 hover:text-white'
                           }`}
                         >
-                          {item.count}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
+                          <span className="flex items-center gap-2.5 truncate">
+                            {item.icon}
+                            <span className="truncate">{item.label}</span>
+                          </span>
+                          {item.count !== undefined && (
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-mono tabular-nums ${
+                                active ? 'bg-white/20 text-white' : 'bg-white/12 text-slate-200'
+                              }`}
+                            >
+                              {item.count}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
-            </div>
-          ))
+            );
+          })
         )}
       </div>
 

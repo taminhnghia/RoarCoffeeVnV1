@@ -39,7 +39,7 @@ import { registerEngagementRoutes } from './serverEngagementRoutes.ts';
 import { registerRoarGiftRoutes } from './src/server/roarGiftRoutes.ts';
 import { attachRealtimeWebSocketServer, registerRealtimeSagaRoutes } from './server/realtimeSaga.ts';
 import { hashBackupCode, verifyTotpCode } from './server/totp.ts';
-import { dispatchB2BInquiryEmail, dispatchOrderConfirmationEmail } from './server/mailer.ts';
+import { dispatchB2BInquiryEmail, dispatchGiftVoucherCodesEmail, dispatchOrderConfirmationEmail } from './server/mailer.ts';
 import { dispatchAdminNotification } from './api/notify.ts';
 import { buildLiveShippingTracking } from './src/lib/shippingTracking.ts';
 import {
@@ -78,6 +78,14 @@ import {
   normalizeMembershipTierName,
   resolveEffectiveMembershipTier,
 } from './src/lib/membershipTiers.ts';
+import {
+  ROAR_REFERRAL_POLICY_DEFAULT,
+  calculateF1CommissionRate,
+  calculateF2CommissionRate,
+  calculateMembershipCashbackRate,
+  type PointsLedgerSource,
+  type RoarReferralPolicyConfig,
+} from './src/lib/referralEcosystem.ts';
 import {
   DEFAULT_CHECKIN_SCHEDULE,
   DEFAULT_GAME_CONFIGS,
@@ -151,7 +159,7 @@ function getPointsSummary(userId: number) {
   const thirtyDaysOut = Date.now() + 30 * 24 * 60 * 60 * 1000;
 
   for (const r of rows) {
-    if (r.entry_type === 'earn_available' || r.entry_type === 'admin_adjustment') {
+    if (r.entry_type === 'earn_available' || r.entry_type === 'admin_adjustment' || r.entry_type === 'earn') {
       available += r.points;
       if (r.expires_at && new Date(r.expires_at).getTime() <= thirtyDaysOut && r.points > 0) {
         expiringSoon += r.points;
@@ -176,6 +184,371 @@ function getPointsSummary(userId: number) {
     expired,
     expiringSoon: Math.min(Math.max(0, available), expiringSoon),
   };
+}
+
+function getReferralPolicyFromDb(): RoarReferralPolicyConfig {
+  try {
+    const row = db
+      .prepare("SELECT value FROM site_settings WHERE key = 'referral_policy_json'")
+      .get() as { value?: string } | undefined;
+    if (row?.value) {
+      const parsed = JSON.parse(row.value);
+      return {
+        ...ROAR_REFERRAL_POLICY_DEFAULT,
+        ...parsed,
+        f1Brackets: {
+          ...ROAR_REFERRAL_POLICY_DEFAULT.f1Brackets,
+          ...(parsed?.f1Brackets || {}),
+        },
+        f2Brackets: {
+          ...ROAR_REFERRAL_POLICY_DEFAULT.f2Brackets,
+          ...(parsed?.f2Brackets || {}),
+        },
+        membershipCashback: Array.isArray(parsed?.membershipCashback) && parsed.membershipCashback.length > 0
+          ? parsed.membershipCashback
+          : ROAR_REFERRAL_POLICY_DEFAULT.membershipCashback,
+      };
+    }
+  } catch {
+    // fallback to default policy
+  }
+  return ROAR_REFERRAL_POLICY_DEFAULT;
+}
+
+function saveReferralPolicyToDb(patch: Partial<RoarReferralPolicyConfig>): RoarReferralPolicyConfig {
+  const current = getReferralPolicyFromDb();
+  const clamp = (n: any, min: number, max: number, fallback: number) => {
+    const v = Number(n);
+    return Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
+  };
+  const next: RoarReferralPolicyConfig = {
+    ...current,
+    enabled: patch.enabled !== undefined ? Boolean(patch.enabled) : current.enabled,
+    vndPerPoint: Math.round(clamp(patch.vndPerPoint, 10, 10000, current.vndPerPoint)),
+    maxPromoCapPct: clamp(patch.maxPromoCapPct, 0, 50, current.maxPromoCapPct),
+    maxPointRedeemOrderPct: clamp(patch.maxPointRedeemOrderPct, 5, 100, current.maxPointRedeemOrderPct),
+    pointExpiryDays: Math.round(clamp(patch.pointExpiryDays, 7, 730, current.pointExpiryDays)),
+    noCashoutEnforced: patch.noCashoutEnforced !== undefined ? Boolean(patch.noCashoutEnforced) : current.noCashoutEnforced,
+    antiFraudEnabled: patch.antiFraudEnabled !== undefined ? Boolean(patch.antiFraudEnabled) : current.antiFraudEnabled,
+    signupBonusReferrerPts: Math.round(clamp(patch.signupBonusReferrerPts, 0, 5000, current.signupBonusReferrerPts)),
+    signupBonusRefereePts: Math.round(clamp(patch.signupBonusRefereePts, 0, 5000, current.signupBonusRefereePts)),
+    f1Brackets: {
+      under500kPct: clamp(patch.f1Brackets?.under500kPct, 0, 30, current.f1Brackets.under500kPct),
+      from500kTo2mPct: clamp(patch.f1Brackets?.from500kTo2mPct, 0, 30, current.f1Brackets.from500kTo2mPct),
+      from2mTo5mPct: clamp(patch.f1Brackets?.from2mTo5mPct, 0, 30, current.f1Brackets.from2mTo5mPct),
+      over5mPct: clamp(patch.f1Brackets?.over5mPct, 0, 30, current.f1Brackets.over5mPct),
+    },
+    f2Brackets: {
+      basicPct: clamp(patch.f2Brackets?.basicPct, 0, 20, current.f2Brackets.basicPct),
+      activePct: clamp(patch.f2Brackets?.activePct, 0, 20, current.f2Brackets.activePct),
+      leaderPct: clamp(patch.f2Brackets?.leaderPct, 0, 20, current.f2Brackets.leaderPct),
+      activeMinF1: Math.round(clamp(patch.f2Brackets?.activeMinF1, 1, 100, current.f2Brackets.activeMinF1)),
+      leaderMinF1: Math.round(clamp(patch.f2Brackets?.leaderMinF1, 1, 200, current.f2Brackets.leaderMinF1)),
+    },
+    membershipCashback:
+      Array.isArray(patch.membershipCashback) && patch.membershipCashback.length > 0
+        ? patch.membershipCashback
+        : current.membershipCashback,
+  };
+  db.prepare(
+    `INSERT INTO site_settings (key, value) VALUES ('referral_policy_json', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`
+  ).run(JSON.stringify(next));
+  return next;
+}
+
+interface ReferrerLookupRow {
+  id: number;
+  full_name: string;
+  email: string;
+  phone: string;
+  member_code: string;
+  referral_code: string;
+  referred_by_user_id: number | null;
+  tier: string;
+}
+
+function findReferrerByCode(rawCode: string): ReferrerLookupRow | undefined {
+  const clean = String(rawCode || '').trim().toUpperCase();
+  if (!clean || clean.length < 4) return undefined;
+  const row = db
+    .prepare(`
+      SELECT id, full_name, email, phone, member_code, referral_code, referred_by_user_id, tier
+      FROM users
+      WHERE UPPER(TRIM(COALESCE(referral_code, ''))) = ?
+         OR UPPER(TRIM(COALESCE(member_code, ''))) = ?
+      LIMIT 1
+    `)
+    .get(clean, clean) as ReferrerLookupRow | undefined;
+  if (!row) return undefined;
+  if (!row.referral_code) {
+    const generated = `ROAR-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+    db.prepare('UPDATE users SET referral_code = ? WHERE id = ?').run(generated, row.id);
+    row.referral_code = generated;
+  }
+  return row;
+}
+
+function inferPointsLedgerSource(row: { source?: string; entry_type?: string; description_vi?: string; description_en?: string }): PointsLedgerSource {
+  const explicit = String(row.source || '').trim();
+  if (explicit) return explicit as PointsLedgerSource;
+  const desc = `${row.description_vi || ''} ${row.description_en || ''}`.toLowerCase();
+  if (desc.includes('hoa hồng f2') || desc.includes('f2 ')) return 'referral_f2';
+  if (desc.includes('hoa hồng f1') || desc.includes('f1 ')) return 'referral_f1';
+  if (desc.includes('giới thiệu') || desc.includes('mời bạn') || desc.includes('referral') || desc.includes('mã mời')) return 'referral_signup';
+  if (desc.includes('điểm danh') || desc.includes('check-in')) return 'daily_checkin';
+  if (desc.includes('nạp ví') || desc.includes('top-up') || desc.includes('topup')) return 'wallet_topup';
+  if (desc.includes('game') || desc.includes('mini-game') || desc.includes('cube') || desc.includes('vòng quay')) {
+    return row.entry_type === 'redeem' ? 'game_spend' : 'game_reward';
+  }
+  if (desc.includes('chào mừng') || desc.includes('welcome')) return 'welcome_bonus';
+  if (row.entry_type === 'admin_adjustment' || desc.includes('admin')) return 'admin_adjust';
+  if (row.entry_type === 'redeem') return 'redeem_order';
+  return 'order_cashback';
+}
+
+function linkNewUserReferral(opts: {
+  referrer: ReferrerLookupRow;
+  refereeUserId: number;
+  refereeEmail: string;
+  refereeName: string;
+  refereePhone?: string;
+  sourceNoteVi?: string;
+  sourceNoteEn?: string;
+}): { referrerBonusPts: number; refereeBonusPts: number } {
+  const policy = getReferralPolicyFromDb();
+  const referrerBonusPts = Math.max(0, Math.round(Number(policy.signupBonusReferrerPts ?? 50)));
+  const refereeBonusPts = Math.max(0, Math.round(Number(policy.signupBonusRefereePts ?? 50)));
+  const parentF2Id =
+    opts.referrer.referred_by_user_id && opts.referrer.referred_by_user_id !== opts.refereeUserId
+      ? opts.referrer.referred_by_user_id
+      : null;
+
+  db.prepare('UPDATE users SET referred_by_user_id = ? WHERE id = ? AND referred_by_user_id IS NULL').run(
+    opts.referrer.id,
+    opts.refereeUserId
+  );
+
+  db.prepare(`
+    INSERT INTO referrals (
+      referrer_user_id, referee_user_id, referee_email, referral_code, parent_f2_user_id,
+      status, referrer_reward_vnd, referee_discount_vnd, orders_count, total_spend_vnd,
+      f1_commission_points, f2_commission_points
+    )
+    VALUES (?, ?, ?, ?, ?, 'registered', 50000, 50000, 0, 0, ?, 0)
+  `).run(
+    opts.referrer.id,
+    opts.refereeUserId,
+    opts.refereeEmail,
+    opts.referrer.referral_code || opts.referrer.member_code,
+    parentF2Id,
+    referrerBonusPts
+  );
+
+  const expDays = Math.max(30, Math.round(Number(policy.pointExpiryDays || 90)));
+
+  if (refereeBonusPts > 0) {
+    db.prepare(`
+      INSERT INTO points_ledger (user_id, order_id, entry_type, points, source, description_vi, description_en, expires_at)
+      VALUES (?, NULL, 'earn_available', ?, 'referral_signup', ?, ?, datetime('now', ?))
+    `).run(
+      opts.refereeUserId,
+      refereeBonusPts,
+      opts.sourceNoteVi || `Thưởng lời mời từ ${opts.referrer.full_name} (${opts.referrer.referral_code})`,
+      opts.sourceNoteEn || `Friend referral bonus from ${opts.referrer.full_name} (${opts.referrer.referral_code})`,
+      `+${expDays} days`
+    );
+  }
+
+  if (referrerBonusPts > 0) {
+    db.prepare(`
+      INSERT INTO points_ledger (user_id, order_id, entry_type, points, source, description_vi, description_en, expires_at)
+      VALUES (?, NULL, 'earn_available', ?, 'referral_signup', ?, ?, datetime('now', ?))
+    `).run(
+      opts.referrer.id,
+      referrerBonusPts,
+      `Thưởng +${referrerBonusPts} điểm mời bạn mới ${opts.refereeName} tham gia ROAR CLUB`,
+      `+${referrerBonusPts} bonus points for inviting ${opts.refereeName} to ROAR CLUB`,
+      `+${expDays} days`
+    );
+  }
+
+  createUserNotification(opts.referrer.id, {
+    titleVi: `Bạn bè ${opts.refereeName} vừa gia nhập qua mã mời của bạn (+${referrerBonusPts} điểm)!`,
+    titleEn: `Your friend ${opts.refereeName} joined ROAR CLUB (+${referrerBonusPts} pts)!`,
+    messageVi: `Bạn vừa được cộng +${referrerBonusPts} điểm ROAR ngay lập tức. Khi ${opts.refereeName} đặt đơn hàng, bạn nhận thêm +50.000₫ Ví ROAR đơn đầu tiên & 5%–12% điểm hoa hồng F1 trọn đời!`,
+    messageEn: `You earned +${referrerBonusPts} ROAR points instantly. When ${opts.refereeName} orders, you also earn +50,000 VND first-order Wallet bonus & 5%–12% recurring F1 points commission!`,
+    category: 'loyalty',
+    linkUrl: '/account?tab=dashboard',
+  });
+
+  syncUserTierInDb(opts.referrer.id);
+  syncUserTierInDb(opts.refereeUserId);
+  return { referrerBonusPts, refereeBonusPts };
+}
+
+function settleReferralOrderRewards(params: {
+  orderId: number;
+  orderNumber: string;
+  buyerUserId: number | null;
+  buyerEmail: string;
+  buyerName: string;
+  eligibleVnd: number;
+}) {
+  const policy = getReferralPolicyFromDb();
+  if (!policy.enabled) return;
+  const cleanEmail = String(params.buyerEmail || '').trim().toLowerCase();
+  const eligible = Math.max(0, Math.round(Number(params.eligibleVnd || 0)));
+  if (eligible <= 0) return;
+
+  const refRow = db
+    .prepare(`
+      SELECT r.*, u.full_name AS referrer_name, u.tier AS referrer_tier, u.referred_by_user_id AS referrer_parent_id
+      FROM referrals r
+      JOIN users u ON u.id = r.referrer_user_id
+      WHERE r.status != 'flagged'
+        AND ((? IS NOT NULL AND r.referee_user_id = ?) OR LOWER(TRIM(r.referee_email)) = ?)
+      ORDER BY r.id ASC
+      LIMIT 1
+    `)
+    .get(params.buyerUserId, params.buyerUserId, cleanEmail) as any;
+
+  if (!refRow) return;
+  if (params.buyerUserId && Number(refRow.referrer_user_id) === Number(params.buyerUserId)) return;
+
+  const expDays = Math.max(30, Math.round(Number(policy.pointExpiryDays || 90)));
+  const vndPerPoint = Math.max(1, Number(policy.vndPerPoint || 100));
+
+  db.transaction(() => {
+    // 1. First-order one-time 50,000 VND wallet bonus for F1 referrer
+    if (refRow.status === 'registered') {
+      const rewardVnd = Math.max(0, Number(refRow.referrer_reward_vnd ?? 50000));
+      const updFirst = db
+        .prepare(
+          "UPDATE referrals SET status = 'rewarded', order_id = ?, first_order_at = COALESCE(first_order_at, datetime('now')), rewarded_at = datetime('now') WHERE id = ? AND status = 'registered'"
+        )
+        .run(params.orderId, refRow.id);
+      if (updFirst.changes === 1 && rewardVnd > 0) {
+        db.prepare('UPDATE users SET wallet_balance_vnd = wallet_balance_vnd + ? WHERE id = ?').run(
+          rewardVnd,
+          refRow.referrer_user_id
+        );
+        db.prepare(`
+          INSERT INTO wallet_transactions (user_id, tx_type, amount_vnd, bonus_vnd, bonus_pct, points_delta, note, reference_code)
+          VALUES (?, 'topup', ?, 0, 0, 0, ?, ?)
+        `).run(
+          refRow.referrer_user_id,
+          rewardVnd,
+          `Thưởng giới thiệu bạn bè đặt đơn đầu tiên (${params.orderNumber})`,
+          `REF-${params.orderNumber}`
+        );
+        createUserNotification(refRow.referrer_user_id, {
+          titleVi: `Cộng +${rewardVnd.toLocaleString('vi-VN')}₫ vào Ví ROAR từ đơn đầu tiên của F1!`,
+          titleEn: `+${rewardVnd.toLocaleString('en-US')} VND credited to ROAR Wallet from F1 first order!`,
+          messageVi: `Bạn bè ${params.buyerName} vừa đặt đơn đầu tiên ${params.orderNumber}. Hệ thống đã cộng tự động +${rewardVnd.toLocaleString('vi-VN')}₫ vào Ví ROAR của bạn!`,
+          messageEn: `Your invited friend ${params.buyerName} placed first order ${params.orderNumber}. +${rewardVnd.toLocaleString('en-US')} VND has been added to your ROAR Wallet!`,
+          category: 'loyalty',
+          linkUrl: '/account?tab=wallet',
+        });
+      }
+    }
+
+    // 2. Recurring F1 Direct Commission Points (5%–12%, idempotent per order_id)
+    const f1Pct = calculateF1CommissionRate(eligible, policy);
+    const f1Pts = Math.floor(((eligible * f1Pct) / 100) / vndPerPoint);
+    const insF1 = db
+      .prepare(`
+        INSERT OR IGNORE INTO referral_order_commissions (order_id, referrer_user_id, tier_level, points_awarded, rate_pct, order_amount_vnd)
+        VALUES (?, ?, 'f1', ?, ?, ?)
+      `)
+      .run(params.orderId, refRow.referrer_user_id, f1Pts, f1Pct, eligible);
+
+    if (insF1.changes === 1) {
+      db.prepare(`
+        UPDATE referrals
+        SET orders_count = COALESCE(orders_count, 0) + 1,
+            total_spend_vnd = COALESCE(total_spend_vnd, 0) + ?,
+            f1_commission_points = COALESCE(f1_commission_points, 0) + ?,
+            first_order_at = COALESCE(first_order_at, datetime('now'))
+        WHERE id = ?
+      `).run(eligible, f1Pts, refRow.id);
+
+      if (f1Pts > 0) {
+        db.prepare(`
+          INSERT INTO points_ledger (user_id, order_id, entry_type, points, source, description_vi, description_en, expires_at)
+          VALUES (?, ?, 'earn_available', ?, 'referral_f1', ?, ?, datetime('now', ?))
+        `).run(
+          refRow.referrer_user_id,
+          params.orderId,
+          f1Pts,
+          `Hoa hồng F1 (${f1Pct}%) từ đơn ${params.orderNumber} của ${params.buyerName}`,
+          `F1 direct commission (${f1Pct}%) from ${params.buyerName}'s order ${params.orderNumber}`,
+          `+${expDays} days`
+        );
+        createUserNotification(refRow.referrer_user_id, {
+          titleVi: `Nhận +${f1Pts.toLocaleString('vi-VN')} điểm Hoa hồng F1 (${f1Pct}%)!`,
+          titleEn: `Earned +${f1Pts.toLocaleString('en-US')} F1 Commission Points (${f1Pct}%)!`,
+          messageVi: `Thành viên F1 ${params.buyerName} vừa đặt đơn ${params.orderNumber} (${eligible.toLocaleString('vi-VN')}₫). Điểm thưởng đã cộng ngay vào tài khoản của bạn.`,
+          messageEn: `Your F1 friend ${params.buyerName} placed order ${params.orderNumber}. +${f1Pts} points credited to your balance.`,
+          category: 'loyalty',
+          linkUrl: '/account?tab=rewards',
+        });
+      }
+      syncUserTierInDb(refRow.referrer_user_id);
+    }
+
+    // 3. Recurring F2 Indirect Commission Points (2%–5%, idempotent per order_id)
+    const parentF2Id = Number(refRow.parent_f2_user_id || refRow.referrer_parent_id || 0);
+    if (
+      parentF2Id > 0 &&
+      parentF2Id !== Number(refRow.referrer_user_id) &&
+      parentF2Id !== Number(params.buyerUserId || 0)
+    ) {
+      const f2User = db.prepare('SELECT id, tier FROM users WHERE id = ?').get(parentF2Id) as
+        | { id: number; tier: string }
+        | undefined;
+      if (f2User) {
+        const activeF1Count = (
+          db
+            .prepare("SELECT COUNT(*) as c FROM referrals WHERE referrer_user_id = ? AND status IN ('active', 'rewarded')")
+            .get(parentF2Id) as { c: number }
+        ).c;
+        const f2Info = calculateF2CommissionRate(activeF1Count, f2User.tier, policy);
+        const f2Pts = Math.floor(((eligible * f2Info.pct) / 100) / vndPerPoint);
+        const insF2 = db
+          .prepare(`
+            INSERT OR IGNORE INTO referral_order_commissions (order_id, referrer_user_id, tier_level, points_awarded, rate_pct, order_amount_vnd)
+            VALUES (?, ?, 'f2', ?, ?, ?)
+          `)
+          .run(params.orderId, parentF2Id, f2Pts, f2Info.pct, eligible);
+
+        if (insF2.changes === 1 && f2Pts > 0) {
+          db.prepare(
+            'UPDATE referrals SET parent_f2_user_id = COALESCE(parent_f2_user_id, ?), f2_commission_points = COALESCE(f2_commission_points, 0) + ? WHERE id = ?'
+          ).run(parentF2Id, f2Pts, refRow.id);
+          db.prepare(`
+            INSERT INTO points_ledger (user_id, order_id, entry_type, points, source, description_vi, description_en, expires_at)
+            VALUES (?, ?, 'earn_available', ?, 'referral_f2', ?, ?, datetime('now', ?))
+          `).run(
+            parentF2Id,
+            params.orderId,
+            f2Pts,
+            `Hoa hồng F2 (${f2Info.pct}% · ${f2Info.levelVi}) từ đơn ${params.orderNumber} qua nhánh ${refRow.referrer_name}`,
+            `F2 indirect commission (${f2Info.pct}% · ${f2Info.levelEn}) from order ${params.orderNumber} via ${refRow.referrer_name}`,
+            `+${expDays} days`
+          );
+          createUserNotification(parentF2Id, {
+            titleVi: `Nhận +${f2Pts.toLocaleString('vi-VN')} điểm Hoa hồng F2 (${f2Info.pct}%)!`,
+            titleEn: `Earned +${f2Pts.toLocaleString('en-US')} F2 Commission Points (${f2Info.pct}%)!`,
+            messageVi: `Nhánh F2 qua ${refRow.referrer_name} vừa phát sinh đơn ${params.orderNumber}. Hệ thống đã cộng +${f2Pts} điểm vào tài khoản của bạn.`,
+            messageEn: `Your F2 network via ${refRow.referrer_name} placed order ${params.orderNumber}. +${f2Pts} points credited.`,
+            category: 'loyalty',
+            linkUrl: '/account?tab=rewards',
+          });
+          syncUserTierInDb(parentF2Id);
+        }
+      }
+    }
+  })();
 }
 
 function syncUserTierInDb(userId: number): string {
@@ -357,6 +730,7 @@ app.post('/api/auth/register', (req, res) => {
     return;
   }
   const normalizedEmail = String(email).trim().toLowerCase();
+  const normalizedPhone = String(phone || '').trim().replace(/\s+/g, '');
   const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(normalizedEmail);
   if (existing) {
     res.status(409).json({ error: 'Email already registered' });
@@ -369,81 +743,76 @@ app.post('/api/auth/register', (req, res) => {
   const verificationToken = crypto.randomBytes(16).toString('hex');
 
   const cleanRefInput = String(referralCode || '').trim().toUpperCase();
-  const referrerRow = cleanRefInput
-    ? (db
-        .prepare('SELECT id, full_name, email, referral_code FROM users WHERE UPPER(referral_code) = ?')
-        .get(cleanRefInput) as { id: number; full_name: string; email: string; referral_code: string } | undefined)
-    : undefined;
+  const rawReferrer = cleanRefInput ? findReferrerByCode(cleanRefInput) : undefined;
+  const isSelfReferral =
+    rawReferrer &&
+    (String(rawReferrer.email || '').trim().toLowerCase() === normalizedEmail ||
+      (normalizedPhone.length >= 8 &&
+        String(rawReferrer.phone || '').trim().replace(/\s+/g, '') === normalizedPhone));
+  const referrerRow = rawReferrer && !isSelfReferral ? rawReferrer : undefined;
 
-  const result = db
-    .prepare(`
-      INSERT INTO users (email, password_hash, full_name, phone, role, member_code, tier, email_verified, verification_token, company_name, referral_code, referred_by_user_id)
-      VALUES (?, ?, ?, ?, ?, ?, 'ROAR Member', 0, ?, ?, ?, ?)
-    `)
-    .run(
-      normalizedEmail,
-      hashPassword(password),
-      String(fullName).trim(),
-      String(phone || '').trim(),
-      role,
-      memberCode,
-      verificationToken,
-      String(companyName || '').trim(),
-      ownRefCode,
-      referrerRow ? referrerRow.id : null
-    );
+  const cleanName = String(fullName).trim();
+  const { userId, totalStartPts } = db.transaction(() => {
+    const result = db
+      .prepare(`
+        INSERT INTO users (email, password_hash, full_name, phone, role, member_code, tier, email_verified, verification_token, company_name, referral_code, referred_by_user_id)
+        VALUES (?, ?, ?, ?, ?, ?, 'ROAR Member', 0, ?, ?, ?, ?)
+      `)
+      .run(
+        normalizedEmail,
+        hashPassword(password),
+        cleanName,
+        String(phone || '').trim(),
+        role,
+        memberCode,
+        verificationToken,
+        String(companyName || '').trim(),
+        ownRefCode,
+        referrerRow ? referrerRow.id : null
+      );
 
-  const userId = Number(result.lastInsertRowid);
-  const welcomePts = referrerRow ? 80 : 50;
-  db.prepare(`
-    INSERT INTO points_ledger (user_id, entry_type, points, description_vi, description_en)
-    VALUES (?, 'earn_available', ?, ?, ?)
-  `).run(
-    userId,
-    welcomePts,
-    referrerRow
-      ? `Quà chào mừng thành viên mới + Thưởng lời mời từ ${referrerRow.full_name}`
-      : 'Quà chào mừng thành viên mới đăng ký ROAR COFFEE®',
-    referrerRow
-      ? `Welcome bonus + Friend referral bonus from ${referrerRow.full_name}`
-      : 'Welcome bonus points on ROAR COFFEE® member registration'
-  );
-  createUserNotification(userId, {
-    titleVi: `Chào mừng ${String(fullName).trim()} gia nhập ROAR CLUB!`,
-    titleEn: `Welcome ${String(fullName).trim()} to ROAR CLUB!`,
-    messageVi: referrerRow
-      ? `Bạn nhận ${welcomePts} điểm thưởng & mã ROARREF50K giảm ngay 50.000₫ đơn đầu tiên từ lời mời của ${referrerRow.full_name}!`
-      : `Tài khoản thành viên ${memberCode} đã được ghi nhận vào hệ thống kèm ${welcomePts} điểm thưởng chào mừng.`,
-    messageEn: referrerRow
-      ? `You received ${welcomePts} welcome points & voucher ROARREF50K (50,000 VND OFF first order) invited by ${referrerRow.full_name}!`
-      : `Your member account (${memberCode}) is registered with ${welcomePts} welcome reward points.`,
-    category: 'loyalty',
-    linkUrl: referrerRow ? '/shop' : '/account?tab=rewards',
-  });
-
-  if (referrerRow) {
+    const newUserId = Number(result.lastInsertRowid);
+    const baseWelcomePts = 50;
     db.prepare(`
-      INSERT INTO referrals (referrer_user_id, referee_user_id, referee_email, referral_code, status, referrer_reward_vnd, referee_discount_vnd)
-      VALUES (?, ?, ?, ?, 'registered', 50000, 50000)
-    `).run(referrerRow.id, userId, normalizedEmail, referrerRow.referral_code);
-    db.prepare(`
-      INSERT INTO points_ledger (user_id, entry_type, points, description_vi, description_en)
-      VALUES (?, 'earn_available', 25, ?, ?)
+      INSERT INTO points_ledger (user_id, order_id, entry_type, points, source, description_vi, description_en)
+      VALUES (?, NULL, 'earn_available', ?, 'welcome_bonus', ?, ?)
     `).run(
-      referrerRow.id,
-      `Thưởng +25 điểm khi bạn ${String(fullName).trim()} đăng ký qua mã mời`,
-      `+25 bonus points because ${String(fullName).trim()} joined via your invite`
+      newUserId,
+      baseWelcomePts,
+      'Quà chào mừng thành viên mới đăng ký ROAR COFFEE®',
+      'Welcome bonus points on ROAR COFFEE® member registration'
     );
-    createUserNotification(referrerRow.id, {
-      titleVi: `Bạn bè ${String(fullName).trim()} vừa nhận lời mời ROAR!`,
-      titleEn: `Your friend ${String(fullName).trim()} joined ROAR CLUB!`,
-      messageVi: `Bạn vừa được +25 điểm ngay lập tức. Khi ${String(fullName).trim()} hoàn tất đơn hàng đầu tiên, hệ thống sẽ tự động cộng thêm +50.000₫ vào Ví ROAR của bạn!`,
-      messageEn: `You earned +25 points instantly. Once ${String(fullName).trim()} places their first order, +50,000 VND will be credited automatically to your ROAR Wallet!`,
-      category: 'loyalty',
-      linkUrl: '/account?tab=rewards',
-    });
-  }
 
+    let extraRefPts = 0;
+    if (referrerRow) {
+      const refResult = linkNewUserReferral({
+        referrer: referrerRow,
+        refereeUserId: newUserId,
+        refereeEmail: normalizedEmail,
+        refereeName: cleanName,
+        refereePhone: normalizedPhone,
+      });
+      extraRefPts = refResult.refereeBonusPts;
+    }
+
+    const totalPts = baseWelcomePts + extraRefPts;
+    createUserNotification(newUserId, {
+      titleVi: `Chào mừng ${cleanName} gia nhập ROAR CLUB!`,
+      titleEn: `Welcome ${cleanName} to ROAR CLUB!`,
+      messageVi: referrerRow
+        ? `Bạn nhận ${totalPts} điểm thưởng (50 chào mừng + ${extraRefPts} thưởng lời mời) & mã ROARREF50K giảm ngay 50.000₫ đơn đầu tiên từ ${referrerRow.full_name}!`
+        : `Tài khoản thành viên ${memberCode} đã được ghi nhận vào hệ thống kèm ${totalPts} điểm thưởng chào mừng.`,
+      messageEn: referrerRow
+        ? `You received ${totalPts} points (50 welcome + ${extraRefPts} referral bonus) & voucher ROARREF50K (50,000 VND OFF first order) invited by ${referrerRow.full_name}!`
+        : `Your member account (${memberCode}) is registered with ${totalPts} welcome reward points.`,
+      category: 'loyalty',
+      linkUrl: referrerRow ? '/shop' : '/account?tab=rewards',
+    });
+
+    return { userId: newUserId, totalStartPts: totalPts };
+  })();
+
+  scheduleSnapshotSync(db);
   const token = signSessionToken({ userId, email: normalizedEmail, role });
   setSessionCookie(req, res, token);
 
@@ -452,7 +821,7 @@ app.post('/api/auth/register', (req, res) => {
     user: {
       id: userId,
       email: normalizedEmail,
-      fullName: String(fullName).trim(),
+      fullName: cleanName,
       phone: String(phone || '').trim(),
       role,
       memberCode,
@@ -460,7 +829,7 @@ app.post('/api/auth/register', (req, res) => {
       tier: 'ROAR Member',
       emailVerified: false,
       verificationTokenPreview: verificationToken,
-      points: { available: welcomePts, pending: 0, redeemed: 0, expired: 0, expiringSoon: 0 },
+      points: { available: totalStartPts, pending: 0, redeemed: 0, expired: 0, expiringSoon: 0 },
       walletBalanceVnd: 0,
     },
   });
@@ -534,6 +903,7 @@ app.post('/api/auth/login', (req, res) => {
       adminRole: rbac.adminRole,
       adminPermissions: rbac.adminPermissions,
       memberCode: user.member_code,
+      referralCode: user.referral_code || '',
       tier: syncedTier,
       emailVerified: Boolean(user.email_verified),
       totpEnabled: Boolean(user.totp_enabled),
@@ -547,7 +917,7 @@ app.post('/api/auth/login', (req, res) => {
 });
 
 app.post('/api/auth/social', (req, res) => {
-  const { provider, email, fullName } = req.body || {};
+  const { provider, email, fullName, referralCode } = req.body || {};
   const cleanProvider = String(provider || 'google').toLowerCase();
   const normalizedEmail = String(email || '').trim().toLowerCase();
   const cleanName = String(fullName || '').trim() || (normalizedEmail ? normalizedEmail.split('@')[0] : 'ROAR Member');
@@ -560,31 +930,68 @@ app.post('/api/auth/social', (req, res) => {
   let user = db.prepare('SELECT * FROM users WHERE email = ?').get(normalizedEmail) as any;
   if (!user) {
     const memberCode = `RC-MEM-${Math.floor(100000 + Math.random() * 900000)}`;
+    const ownRefCode = `ROAR-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
     const randomPass = crypto.randomBytes(16).toString('hex');
-    const result = db
-      .prepare(`
-        INSERT INTO users (email, password_hash, full_name, phone, role, member_code, tier, email_verified)
-        VALUES (?, ?, ?, '', 'customer', ?, 'ROAR Member', 1)
-      `)
-      .run(normalizedEmail, hashPassword(randomPass), cleanName, memberCode);
-    const newId = Number(result.lastInsertRowid);
-    db.prepare(`
-      INSERT INTO points_ledger (user_id, entry_type, points, description_vi, description_en)
-      VALUES (?, 'earn_available', 50, ?, ?)
-    `).run(
-      newId,
-      `Quà chào mừng đăng ký qua ${cleanProvider.toUpperCase()}`,
-      `Welcome bonus via ${cleanProvider.toUpperCase()} sign-in`
-    );
-    createUserNotification(newId, {
-      titleVi: `Chào mừng ${cleanName} gia nhập ROAR COFFEE®`,
-      titleEn: `Welcome ${cleanName} to ROAR COFFEE®`,
-      messageVi: `Tài khoản liên kết ${cleanProvider.toUpperCase()} đã được kích hoạt kèm 50 điểm thưởng chào mừng.`,
-      messageEn: `Your ${cleanProvider.toUpperCase()} account is active with 50 welcome reward points.`,
-      category: 'loyalty',
-      linkUrl: '/account?tab=rewards',
-    });
+    const cleanRefInput = String(referralCode || '').trim().toUpperCase();
+    const rawReferrer = cleanRefInput ? findReferrerByCode(cleanRefInput) : undefined;
+    const referrerRow =
+      rawReferrer && String(rawReferrer.email || '').trim().toLowerCase() !== normalizedEmail
+        ? rawReferrer
+        : undefined;
+
+    const newId = db.transaction(() => {
+      const result = db
+        .prepare(`
+          INSERT INTO users (email, password_hash, full_name, phone, role, member_code, tier, email_verified, referral_code, referred_by_user_id)
+          VALUES (?, ?, ?, '', 'customer', ?, 'ROAR Member', 1, ?, ?)
+        `)
+        .run(
+          normalizedEmail,
+          hashPassword(randomPass),
+          cleanName,
+          memberCode,
+          ownRefCode,
+          referrerRow ? referrerRow.id : null
+        );
+      const insertedId = Number(result.lastInsertRowid);
+      db.prepare(`
+        INSERT INTO points_ledger (user_id, order_id, entry_type, points, source, description_vi, description_en)
+        VALUES (?, NULL, 'earn_available', 50, 'welcome_bonus', ?, ?)
+      `).run(
+        insertedId,
+        `Quà chào mừng đăng ký qua ${cleanProvider.toUpperCase()}`,
+        `Welcome bonus via ${cleanProvider.toUpperCase()} sign-in`
+      );
+      let extraRefPts = 0;
+      if (referrerRow) {
+        const refRes = linkNewUserReferral({
+          referrer: referrerRow,
+          refereeUserId: insertedId,
+          refereeEmail: normalizedEmail,
+          refereeName: cleanName,
+        });
+        extraRefPts = refRes.refereeBonusPts;
+      }
+      createUserNotification(insertedId, {
+        titleVi: `Chào mừng ${cleanName} gia nhập ROAR COFFEE®`,
+        titleEn: `Welcome ${cleanName} to ROAR COFFEE®`,
+        messageVi: referrerRow
+          ? `Tài khoản liên kết ${cleanProvider.toUpperCase()} đã được kích hoạt kèm ${50 + extraRefPts} điểm thưởng (gồm +${extraRefPts} điểm mời từ ${referrerRow.full_name}) & mã ROARREF50K (-50.000₫).`
+          : `Tài khoản liên kết ${cleanProvider.toUpperCase()} đã được kích hoạt kèm 50 điểm thưởng chào mừng.`,
+        messageEn: referrerRow
+          ? `Your ${cleanProvider.toUpperCase()} account is active with ${50 + extraRefPts} points (incl. +${extraRefPts} referral bonus from ${referrerRow.full_name}) & voucher ROARREF50K.`
+          : `Your ${cleanProvider.toUpperCase()} account is active with 50 welcome reward points.`,
+        category: 'loyalty',
+        linkUrl: '/account?tab=rewards',
+      });
+      return insertedId;
+    })();
+    scheduleSnapshotSync(db);
     user = db.prepare('SELECT * FROM users WHERE id = ?').get(newId) as any;
+  } else if (!user.referral_code) {
+    const ownRefCode = `ROAR-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+    db.prepare('UPDATE users SET referral_code = ? WHERE id = ?').run(ownRefCode, user.id);
+    user.referral_code = ownRefCode;
   }
 
   const syncedTier = syncUserTierInDb(user.id);
@@ -604,6 +1011,7 @@ app.post('/api/auth/social', (req, res) => {
       adminRole: rbac.adminRole,
       adminPermissions: rbac.adminPermissions,
       memberCode: user.member_code,
+      referralCode: user.referral_code || '',
       tier: syncedTier,
       emailVerified: Boolean(user.email_verified),
       companyName: user.company_name,
@@ -611,6 +1019,8 @@ app.post('/api/auth/social', (req, res) => {
       avatarUrl: user.avatar_url || '',
       bio: user.bio || '',
       city: user.city || '',
+      points: getPointsSummary(user.id),
+      walletBalanceVnd: Number(user.wallet_balance_vnd || 0),
     },
   });
 });
@@ -984,6 +1394,11 @@ app.get('/api/auth/me', (req: AuthedRequest, res) => {
     res.json({ user: null });
     return;
   }
+  if (!user.referral_code) {
+    const newRef = `ROAR-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+    db.prepare('UPDATE users SET referral_code = ? WHERE id = ?').run(newRef, user.id);
+    user.referral_code = newRef;
+  }
   const syncedTier = syncUserTierInDb(user.id);
   const points = getPointsSummary(user.id);
   const unreadNotifications = (
@@ -1000,6 +1415,7 @@ app.get('/api/auth/me', (req: AuthedRequest, res) => {
       adminRole: rbac.adminRole,
       adminPermissions: rbac.adminPermissions,
       memberCode: user.member_code,
+      referralCode: user.referral_code || '',
       tier: syncedTier,
       emailVerified: Boolean(user.email_verified),
       totpEnabled: Boolean(user.totp_enabled),
@@ -1042,13 +1458,20 @@ app.get('/api/wallet', requireAuth, (req: AuthedRequest, res) => {
   const syncedTier = syncUserTierInDb(user.id);
   const points = getPointsSummary(user.id);
   const transactions = db
-    .prepare('SELECT * FROM wallet_transactions WHERE user_id = ? ORDER BY id DESC LIMIT 30')
+    .prepare('SELECT * FROM wallet_transactions WHERE user_id = ? ORDER BY id DESC LIMIT 40')
+    .all(user.id);
+  const topupRequests = db
+    .prepare('SELECT * FROM wallet_topup_requests WHERE user_id = ? ORDER BY id DESC LIMIT 20')
+    .all(user.id);
+  const withdrawRequests = db
+    .prepare('SELECT * FROM wallet_withdraw_requests WHERE user_id = ? ORDER BY id DESC LIMIT 20')
     .all(user.id);
   res.json({
     walletBalanceVnd: Number(user.wallet_balance_vnd || 0),
     points,
     tier: syncedTier,
     memberCode: user.member_code,
+    approvalMode: getWalletApprovalMode(),
     packages: WALLET_TOPUP_PACKAGES.map((p) => {
       const bonusVnd = Math.round((p.amountVnd * p.bonusPct) / 100);
       return {
@@ -1059,6 +1482,8 @@ app.get('/api/wallet', requireAuth, (req: AuthedRequest, res) => {
       };
     }),
     transactions,
+    topupRequests,
+    withdrawRequests,
   });
 });
 
@@ -1113,6 +1538,7 @@ app.post('/api/wallet/topup', requireAuth, (req: AuthedRequest, res) => {
     });
 
     const currentUserRow = db.prepare('SELECT wallet_balance_vnd FROM users WHERE id = ?').get(req.authUser!.userId) as any;
+    scheduleSnapshotSync(db);
     res.json({
       ok: true,
       status: 'pending',
@@ -1156,8 +1582,8 @@ app.post('/api/wallet/topup', requireAuth, (req: AuthedRequest, res) => {
 
     if (pointsDelta > 0) {
       db.prepare(`
-        INSERT INTO points_ledger (user_id, order_id, entry_type, points, description_vi, description_en, expires_at)
-        VALUES (?, NULL, 'earn_available', ?, ?, ?, datetime('now', '+365 days'))
+        INSERT INTO points_ledger (user_id, order_id, entry_type, points, source, description_vi, description_en, expires_at)
+        VALUES (?, NULL, 'earn_available', ?, 'wallet_topup', ?, ?, datetime('now', '+365 days'))
       `).run(
         req.authUser!.userId,
         pointsDelta,
@@ -1177,6 +1603,7 @@ app.post('/api/wallet/topup', requireAuth, (req: AuthedRequest, res) => {
   })();
 
   syncUserTierInDb(req.authUser!.userId);
+  scheduleSnapshotSync(db);
   const updatedUser = db.prepare('SELECT wallet_balance_vnd FROM users WHERE id = ?').get(req.authUser!.userId) as any;
   res.json({
     ok: true,
@@ -1190,6 +1617,94 @@ app.post('/api/wallet/topup', requireAuth, (req: AuthedRequest, res) => {
     pointsDelta,
     walletBalanceVnd: Number(updatedUser?.wallet_balance_vnd || 0),
   });
+});
+
+app.post('/api/wallet/withdraw', requireAuth, (req: AuthedRequest, res) => {
+  const userId = req.authUser!.userId;
+  const amountVnd = Math.floor(Number(req.body?.amountVnd || 0));
+  const bankName = String(req.body?.bankName || '').trim().slice(0, 80);
+  const bankAccountNumber = String(req.body?.bankAccountNumber || '').trim().replace(/\s+/g, '').slice(0, 40);
+  const bankAccountName = String(req.body?.bankAccountName || '').trim().toUpperCase().slice(0, 100);
+  const note = String(req.body?.note || '').trim().slice(0, 200);
+
+  if (!Number.isFinite(amountVnd) || amountVnd < 100000) {
+    res.status(400).json({ error: 'Số tiền rút tối thiểu là 100.000₫.' });
+    return;
+  }
+  if (amountVnd > 200_000_000) {
+    res.status(400).json({ error: 'Hạn mức rút mỗi lần tối đa 200.000.000₫.' });
+    return;
+  }
+  if (!bankName || bankAccountNumber.length < 6 || !bankAccountName) {
+    res.status(400).json({ error: 'Vui lòng điền đầy đủ Ngân hàng, Số tài khoản và Tên chủ tài khoản.' });
+    return;
+  }
+
+  const refCode = `WDR-${Date.now().toString(36).toUpperCase()}`;
+
+  try {
+    const out = db.transaction(() => {
+      const deduct = db
+        .prepare('UPDATE users SET wallet_balance_vnd = wallet_balance_vnd - ? WHERE id = ? AND wallet_balance_vnd >= ?')
+        .run(amountVnd, userId, amountVnd);
+      if (deduct.changes !== 1) {
+        throw Object.assign(new Error('Số dư Ví ROAR không đủ để thực hiện yêu cầu rút tiền này.'), { status: 400 });
+      }
+
+      const insReq = db
+        .prepare(`
+          INSERT INTO wallet_withdraw_requests (
+            user_id, amount_vnd, bank_name, bank_account_number, bank_account_name, note, reference_code, status
+          )
+          VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')
+        `)
+        .run(userId, amountVnd, bankName, bankAccountNumber, bankAccountName, note, refCode);
+
+      db.prepare(`
+        INSERT INTO wallet_transactions (user_id, tx_type, amount_vnd, bonus_vnd, bonus_pct, points_delta, note, reference_code)
+        VALUES (?, 'spend', ?, 0, 0, 0, ?, ?)
+      `).run(
+        userId,
+        amountVnd,
+        `Yêu cầu rút Ví về ${bankName} (${bankAccountNumber} · ${bankAccountName})`,
+        refCode
+      );
+
+      createUserNotification(userId, {
+        category: 'loyalty',
+        titleVi: `Đã gửi yêu cầu rút ${amountVnd.toLocaleString('vi-VN')}₫ (${refCode})`,
+        titleEn: `Withdrawal request submitted for ${amountVnd.toLocaleString('en-US')} VND (${refCode})`,
+        messageVi: `Số tiền ${amountVnd.toLocaleString('vi-VN')}₫ đã được tạm giữ từ Ví ROAR để kế toán chuyển khoản về ${bankName} - ${bankAccountNumber}. Nếu từ chối, tiền sẽ hoàn lại Ví ngay lập tức.`,
+        messageEn: `${amountVnd.toLocaleString('en-US')} VND is held for payout to ${bankName} - ${bankAccountNumber}.`,
+        linkUrl: '/account?tab=wallet',
+      });
+
+      const updatedUser = db.prepare('SELECT wallet_balance_vnd FROM users WHERE id = ?').get(userId) as any;
+      return {
+        requestId: Number(insReq.lastInsertRowid),
+        walletBalanceVnd: Number(updatedUser?.wallet_balance_vnd || 0),
+      };
+    })();
+
+    void dispatchOperationalAlert(db, {
+      eventType: 'wallet_withdraw',
+      title: `Yêu cầu Rút Ví ROAR mới (${refCode})`,
+      message: `${req.authUser!.email} yêu cầu rút ${amountVnd.toLocaleString('vi-VN')}₫ về ${bankName} (${bankAccountNumber} · ${bankAccountName}).`,
+      meta: { referenceCode: refCode, amountVnd, bankName, bankAccountNumber },
+    });
+
+    scheduleSnapshotSync(db);
+    res.json({
+      ok: true,
+      status: 'pending',
+      requestId: out.requestId,
+      referenceCode: refCode,
+      amountVnd,
+      walletBalanceVnd: out.walletBalanceVnd,
+    });
+  } catch (err: any) {
+    res.status(err?.status || 400).json({ error: err?.message || 'Không thể gửi yêu cầu rút tiền lúc này.' });
+  }
 });
 
 app.post('/api/wallet/convert-points', requireAuth, (req: AuthedRequest, res) => {
@@ -1367,6 +1882,7 @@ app.post('/api/admin/wallet/requests/:id/approve', requirePermission('customers'
   })();
 
   syncUserTierInDb(row.user_id);
+  scheduleSnapshotSync(db);
   res.json({ ok: true });
 });
 
@@ -1404,6 +1920,117 @@ app.post('/api/admin/wallet/requests/:id/reject', requirePermission('customers',
     });
   })();
 
+  scheduleSnapshotSync(db);
+  res.json({ ok: true });
+});
+
+app.get('/api/admin/wallet/withdrawals', requirePermission('customers', 'promotions', 'orders'), (_req, res) => {
+  const withdrawals = db
+    .prepare(`
+      SELECT w.*, u.full_name, u.email, u.member_code
+      FROM wallet_withdraw_requests w
+      LEFT JOIN users u ON u.id = w.user_id
+      ORDER BY CASE WHEN w.status = 'pending' THEN 0 ELSE 1 END, w.id DESC
+      LIMIT 100
+    `)
+    .all();
+  res.json({ withdrawals });
+});
+
+app.post('/api/admin/wallet/withdrawals/:id/approve', requirePermission('customers', 'promotions', 'orders'), (req: AuthedRequest, res) => {
+  const id = Number(req.params.id);
+  const row = db.prepare('SELECT * FROM wallet_withdraw_requests WHERE id = ?').get(id) as any;
+  if (!row) {
+    res.status(404).json({ error: 'Không tìm thấy yêu cầu rút tiền.' });
+    return;
+  }
+  if (row.status !== 'pending') {
+    res.status(400).json({ error: 'Yêu cầu rút tiền này đã được xử lý trước đó.' });
+    return;
+  }
+  const adminNote = String(req.body?.adminNote || 'Kế toán ROAR đã chuyển khoản hoàn tất').trim();
+
+  db.transaction(() => {
+    const upd = db
+      .prepare(
+        `UPDATE wallet_withdraw_requests SET status = 'approved', admin_note = ?, reviewed_by = ?, reviewed_at = datetime('now') WHERE id = ? AND status = 'pending'`
+      )
+      .run(adminNote, req.authUser!.userId, id);
+    if (upd.changes !== 1) return;
+
+    createUserNotification(row.user_id, {
+      category: 'loyalty',
+      titleVi: `Rút tiền Ví ROAR thành công (${row.reference_code})`,
+      titleEn: `ROAR Wallet Withdrawal Completed (${row.reference_code})`,
+      messageVi: `ROAR COFFEE đã chuyển ${Number(row.amount_vnd).toLocaleString('vi-VN')}₫ về ${row.bank_name} (${row.bank_account_number} · ${row.bank_account_name}).`,
+      messageEn: `ROAR COFFEE transferred ${Number(row.amount_vnd).toLocaleString('en-US')} VND to ${row.bank_name} (${row.bank_account_number}).`,
+      linkUrl: '/account?tab=wallet',
+    });
+
+    logAudit(req.authUser!.userId, req.authUser!.email, 'APPROVE_WALLET_WITHDRAW', 'wallet_withdraw_requests', id, {
+      userId: row.user_id,
+      amountVnd: row.amount_vnd,
+      referenceCode: row.reference_code,
+    });
+  })();
+
+  scheduleSnapshotSync(db);
+  res.json({ ok: true });
+});
+
+app.post('/api/admin/wallet/withdrawals/:id/reject', requirePermission('customers', 'promotions', 'orders'), (req: AuthedRequest, res) => {
+  const id = Number(req.params.id);
+  const row = db.prepare('SELECT * FROM wallet_withdraw_requests WHERE id = ?').get(id) as any;
+  if (!row) {
+    res.status(404).json({ error: 'Không tìm thấy yêu cầu rút tiền.' });
+    return;
+  }
+  if (row.status !== 'pending') {
+    res.status(400).json({ error: 'Yêu cầu rút tiền này đã được xử lý trước đó.' });
+    return;
+  }
+  const adminNote = String(req.body?.adminNote || 'Thông tin tài khoản ngân hàng chưa hợp lệ — đã hoàn lại Ví ROAR').trim();
+
+  db.transaction(() => {
+    const upd = db
+      .prepare(
+        `UPDATE wallet_withdraw_requests SET status = 'rejected', admin_note = ?, reviewed_by = ?, reviewed_at = datetime('now') WHERE id = ? AND status = 'pending'`
+      )
+      .run(adminNote, req.authUser!.userId, id);
+    if (upd.changes !== 1) return;
+
+    db.prepare('UPDATE users SET wallet_balance_vnd = wallet_balance_vnd + ? WHERE id = ?').run(
+      Number(row.amount_vnd),
+      row.user_id
+    );
+    db.prepare(`
+      INSERT INTO wallet_transactions (user_id, tx_type, amount_vnd, bonus_vnd, bonus_pct, points_delta, note, reference_code)
+      VALUES (?, 'refund', ?, 0, 0, 0, ?, ?)
+    `).run(
+      row.user_id,
+      Number(row.amount_vnd),
+      `Hoàn tiền vào Ví do từ chối yêu cầu rút (${row.reference_code}): ${adminNote}`,
+      `REFUND-${row.reference_code}`
+    );
+
+    createUserNotification(row.user_id, {
+      category: 'loyalty',
+      titleVi: `Yêu cầu rút tiền bị từ chối — Đã hoàn +${Number(row.amount_vnd).toLocaleString('vi-VN')}₫ vào Ví`,
+      titleEn: `Withdrawal Declined — Refunded +${Number(row.amount_vnd).toLocaleString('en-US')} VND`,
+      messageVi: `Yêu cầu rút ${row.reference_code} không được duyệt (${adminNote}). Toàn bộ ${Number(row.amount_vnd).toLocaleString('vi-VN')}₫ đã được hoàn lại số dư Ví ROAR.`,
+      messageEn: `Withdrawal ${row.reference_code} was declined (${adminNote}). Full balance has been refunded to your ROAR Wallet.`,
+      linkUrl: '/account?tab=wallet',
+    });
+
+    logAudit(req.authUser!.userId, req.authUser!.email, 'REJECT_WALLET_WITHDRAW', 'wallet_withdraw_requests', id, {
+      userId: row.user_id,
+      amountVnd: row.amount_vnd,
+      referenceCode: row.reference_code,
+      adminNote,
+    });
+  })();
+
+  scheduleSnapshotSync(db);
   res.json({ ok: true });
 });
 
@@ -1581,73 +2208,75 @@ app.post('/api/admin/wallets/adjust', requirePermission('customers', 'promotions
   const finalPoints = pointsDelta + autoPoints;
   const refCode = `ADM-${Date.now().toString(36).toUpperCase()}`;
 
-  if (totalCreditVnd !== 0) {
-    db.prepare('UPDATE users SET wallet_balance_vnd = MAX(0, wallet_balance_vnd + ?) WHERE id = ?').run(
-      totalCreditVnd,
-      userId
-    );
-    db.prepare(`
-      INSERT INTO wallet_transactions (user_id, tx_type, amount_vnd, bonus_vnd, bonus_pct, points_delta, note, reference_code)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      userId,
-      totalCreditVnd > 0 ? 'topup' : 'spend',
-      amountVnd,
-      bonusVnd,
-      bonusPct,
-      finalPoints,
-      note || (totalCreditVnd > 0 ? `Admin nạp ví +${totalCreditVnd.toLocaleString('vi-VN')}₫` : `Admin điều chỉnh ví ${totalCreditVnd.toLocaleString('vi-VN')}₫`),
-      refCode
-    );
-  }
-
-  if (finalPoints !== 0) {
-    db.prepare(`
-      INSERT INTO points_ledger (user_id, order_id, entry_type, points, description_vi, description_en, expires_at)
-      VALUES (?, NULL, ?, ?, ?, ?, datetime('now', '+365 days'))
-    `).run(
-      userId,
-      finalPoints > 0 ? 'earn_available' : 'redeem',
-      finalPoints,
-      note || `Admin điều chỉnh điểm (${refCode})`,
-      note || `Admin points adjustment (${refCode})`
-    );
-  }
-
-  if (totalCreditVnd !== 0 || finalPoints !== 0) {
-    const partsVi: string[] = [];
-    const partsEn: string[] = [];
+  db.transaction(() => {
     if (totalCreditVnd !== 0) {
-      partsVi.push(`${totalCreditVnd > 0 ? '+' : ''}${totalCreditVnd.toLocaleString('vi-VN')}₫ Ví ROAR`);
-      partsEn.push(`${totalCreditVnd > 0 ? '+' : ''}${totalCreditVnd.toLocaleString('en-US')} VND Wallet`);
+      db.prepare('UPDATE users SET wallet_balance_vnd = MAX(0, wallet_balance_vnd + ?) WHERE id = ?').run(
+        totalCreditVnd,
+        userId
+      );
+      db.prepare(`
+        INSERT INTO wallet_transactions (user_id, tx_type, amount_vnd, bonus_vnd, bonus_pct, points_delta, note, reference_code)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        userId,
+        totalCreditVnd > 0 ? 'topup' : 'spend',
+        Math.abs(amountVnd),
+        bonusVnd,
+        bonusPct,
+        finalPoints,
+        note || (totalCreditVnd > 0 ? `Admin nạp ví +${totalCreditVnd.toLocaleString('vi-VN')}₫` : `Admin điều chỉnh ví ${totalCreditVnd.toLocaleString('vi-VN')}₫`),
+        refCode
+      );
     }
-    if (finalPoints !== 0) {
-      partsVi.push(`${finalPoints > 0 ? '+' : ''}${finalPoints.toLocaleString('vi-VN')} điểm ROAR`);
-      partsEn.push(`${finalPoints > 0 ? '+' : ''}${finalPoints.toLocaleString('en-US')} ROAR pts`);
-    }
-    createUserNotification(userId, {
-      titleVi: `Cập nhật số dư tài khoản (${partsVi.join(' · ')})`,
-      titleEn: `Account Balance Updated (${partsEn.join(' · ')})`,
-      messageVi: note
-        ? `${note} (Mã giao dịch: ${refCode}).`
-        : `Hệ thống đã cập nhật ${partsVi.join(' và ')} vào tài khoản thành viên của bạn (${refCode}).`,
-      messageEn: note
-        ? `${note} (Ref: ${refCode}).`
-        : `Your account was updated with ${partsEn.join(' and ')} (${refCode}).`,
-      category: 'loyalty',
-      linkUrl: totalCreditVnd !== 0 ? '/account?tab=wallet' : '/account?tab=rewards',
-    });
-  }
 
-  logAudit(req.authUser!.userId, req.authUser!.email, 'wallet_adjust', 'user', userId, {
-    amountVnd,
-    bonusPct,
-    bonusVnd,
-    finalPoints,
-    note,
-  });
+    if (finalPoints !== 0) {
+      db.prepare(`
+        INSERT INTO points_ledger (user_id, order_id, entry_type, points, source, description_vi, description_en, expires_at)
+        VALUES (?, NULL, 'admin_adjustment', ?, 'admin_adjust', ?, ?, datetime('now', '+365 days'))
+      `).run(
+        userId,
+        finalPoints,
+        note || `Admin điều chỉnh điểm (${refCode})`,
+        note || `Admin points adjustment (${refCode})`
+      );
+    }
+
+    if (totalCreditVnd !== 0 || finalPoints !== 0) {
+      const partsVi: string[] = [];
+      const partsEn: string[] = [];
+      if (totalCreditVnd !== 0) {
+        partsVi.push(`${totalCreditVnd > 0 ? '+' : ''}${totalCreditVnd.toLocaleString('vi-VN')}₫ Ví ROAR`);
+        partsEn.push(`${totalCreditVnd > 0 ? '+' : ''}${totalCreditVnd.toLocaleString('en-US')} VND Wallet`);
+      }
+      if (finalPoints !== 0) {
+        partsVi.push(`${finalPoints > 0 ? '+' : ''}${finalPoints.toLocaleString('vi-VN')} điểm ROAR`);
+        partsEn.push(`${finalPoints > 0 ? '+' : ''}${finalPoints.toLocaleString('en-US')} ROAR pts`);
+      }
+      createUserNotification(userId, {
+        titleVi: `Cập nhật số dư tài khoản (${partsVi.join(' · ')})`,
+        titleEn: `Account Balance Updated (${partsEn.join(' · ')})`,
+        messageVi: note
+          ? `${note} (Mã giao dịch: ${refCode}).`
+          : `Hệ thống đã cập nhật ${partsVi.join(' và ')} vào tài khoản thành viên của bạn (${refCode}).`,
+        messageEn: note
+          ? `${note} (Ref: ${refCode}).`
+          : `Your account was updated with ${partsEn.join(' and ')} (${refCode}).`,
+        category: 'loyalty',
+        linkUrl: totalCreditVnd !== 0 ? '/account?tab=wallet' : '/account?tab=rewards',
+      });
+    }
+
+    logAudit(req.authUser!.userId, req.authUser!.email, 'wallet_adjust', 'user', userId, {
+      amountVnd,
+      bonusPct,
+      bonusVnd,
+      finalPoints,
+      note,
+    });
+  })();
 
   syncUserTierInDb(userId);
+  scheduleSnapshotSync(db);
   const updated = db.prepare('SELECT wallet_balance_vnd FROM users WHERE id = ?').get(userId) as any;
   res.json({
     ok: true,
@@ -2147,6 +2776,25 @@ function maskGiftDispatches(rows: any[]): any[] {
   );
 }
 
+function isDigitalGiftVoucherProduct(product: any): boolean {
+  if (!product) return false;
+  const sub = String(product.sub_category || '').trim().toLowerCase();
+  const slug = String(product.slug || '').trim().toLowerCase();
+  const sku = String(product.sku || '').trim().toUpperCase();
+  const cat = String(product.category || '').trim().toLowerCase();
+  if (sub === 'quà tặng merchandise' || slug.startsWith('merch-') || sku.startsWith('RC-MERCH-')) {
+    return false;
+  }
+  return (
+    sub === 'gift voucher' ||
+    sub.includes('voucher') ||
+    slug.startsWith('gift-voucher-') ||
+    slug.includes('voucher') ||
+    sku.startsWith('RC-GIFT-') ||
+    (cat === 'gift_voucher' && !slug.startsWith('merch-'))
+  );
+}
+
 function generateGiftVoucherCode(): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const makeSeg = () => {
@@ -2633,6 +3281,7 @@ app.post('/api/orders', (req: AuthedRequest, res) => {
     let subtotal = 0;
     const resolvedItems: Array<{
       productId: number;
+      productSlug: string;
       sku: string;
       nameVi: string;
       nameEn: string;
@@ -2640,6 +3289,7 @@ app.post('/api/orders', (req: AuthedRequest, res) => {
       quantity: number;
       unitPriceVnd: number;
       lineTotalVnd: number;
+      isDigitalVoucher: boolean;
     }> = [];
 
     for (const item of items) {
@@ -2689,6 +3339,7 @@ app.post('/api/orders', (req: AuthedRequest, res) => {
       subtotal += lineTotalVnd;
       resolvedItems.push({
         productId: product.id,
+        productSlug: String(product.slug || ''),
         sku: resolvedSku,
         nameVi: product.name_vi,
         nameEn: product.name_en,
@@ -2696,6 +3347,7 @@ app.post('/api/orders', (req: AuthedRequest, res) => {
         quantity: qty,
         unitPriceVnd,
         lineTotalVnd,
+        isDigitalVoucher: isDigitalGiftVoucherProduct(product),
       });
 
       const hasVariantStockTracking =
@@ -2746,12 +3398,17 @@ app.post('/api/orders', (req: AuthedRequest, res) => {
       }
     }
 
+    const isVoucherOnlyOrder = resolvedItems.length > 0 && resolvedItems.every((ri) => ri.isDigitalVoucher);
+    const hasDigitalVouchers = resolvedItems.some((ri) => ri.isDigitalVoucher);
+
     const shippingRow = db.prepare("SELECT value FROM site_settings WHERE key = 'shipping_rules_json'").get() as
       | { value: string }
       | undefined;
-    const baseShippingFee = calculateShippingFee(subtotal, {
-      shipping_rules_json: shippingRow?.value || '',
-    }).feeVnd;
+    const baseShippingFee = isVoucherOnlyOrder
+      ? 0
+      : calculateShippingFee(subtotal, {
+          shipping_rules_json: shippingRow?.value || '',
+        }).feeVnd;
     let shippingFee = baseShippingFee;
     let discountAmount = 0;
     let appliedVoucher = '';
@@ -2897,6 +3554,8 @@ app.post('/api/orders', (req: AuthedRequest, res) => {
       initialPaymentStatus = 'paid';
     }
 
+    const initialOrderStatus = isVoucherOnlyOrder && initialPaymentStatus === 'paid' ? 'Completed' : 'Pending';
+
     const orderResult = db
       .prepare(`
         INSERT INTO orders (
@@ -2904,7 +3563,7 @@ app.post('/api/orders', (req: AuthedRequest, res) => {
           currency, subtotal, discount_amount, points_redeemed, points_discount, shipping_fee, total,
           voucher_code, payment_method, payment_status, order_status, notes,
           require_invoice, invoice_company_name, invoice_tax_id, invoice_company_address, invoice_email
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending', ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `)
       .run(
         orderNumber,
@@ -2923,6 +3582,7 @@ app.post('/api/orders', (req: AuthedRequest, res) => {
         appliedVoucher,
         paymentMethod || 'cod',
         initialPaymentStatus,
+        initialOrderStatus,
         [String(notes || '').trim(), redeemedGameGiftNote].filter(Boolean).join(' '),
         requireInvoice ? 1 : 0,
         invoiceCompanyName,
@@ -3003,47 +3663,138 @@ app.post('/api/orders', (req: AuthedRequest, res) => {
       );
     }
 
+    const issuedDispatches: any[] = [];
+    if (hasDigitalVouchers) {
+      const dispatchStatus: 'active' | 'pending_payment' = initialPaymentStatus === 'paid' ? 'active' : 'pending_payment';
+      const expiresAt = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString().slice(0, 19).replace('T', ' ');
+      const cleanEmail = String(customerEmail).trim().toLowerCase();
+      const cleanName = String(customerName).trim();
+      const cleanPhone = String(customerPhone).trim();
+      const insertDispatch = db.prepare(`
+        INSERT INTO gift_voucher_dispatches (
+          order_id, order_number, product_id, product_slug, voucher_code, purchase_mode, delivery_channel,
+          sender_user_id, sender_name, sender_email, sender_phone, recipient_name, recipient_contact,
+          gift_message, face_value_vnd, status, expires_at
+        ) VALUES (?, ?, ?, ?, ?, 'self', 'email', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      for (const ri of resolvedItems) {
+        if (!ri.isDigitalVoucher) continue;
+        const issueQty = Math.min(20, Math.max(1, Math.floor(ri.quantity)));
+        for (let q = 0; q < issueQty; q++) {
+          const code = generateGiftVoucherCode();
+          const ins = insertDispatch.run(
+            orderId,
+            orderNumber,
+            ri.productId,
+            ri.productSlug,
+            code,
+            effectiveUserId,
+            cleanName,
+            cleanEmail,
+            cleanPhone,
+            cleanName,
+            cleanEmail || cleanPhone,
+            String(notes || '').trim().slice(0, 240),
+            ri.unitPriceVnd,
+            dispatchStatus,
+            expiresAt
+          );
+          issuedDispatches.push({
+            id: Number(ins.lastInsertRowid),
+            order_id: orderId,
+            order_number: orderNumber,
+            product_id: ri.productId,
+            product_slug: ri.productSlug,
+            product_name_vi: ri.nameVi,
+            product_name_en: ri.nameEn,
+            voucher_code: code,
+            purchase_mode: 'self',
+            delivery_channel: 'email',
+            sender_name: cleanName,
+            recipient_name: cleanName,
+            recipient_contact: cleanEmail || cleanPhone,
+            gift_message: String(notes || '').trim().slice(0, 240),
+            face_value_vnd: ri.unitPriceVnd,
+            status: dispatchStatus,
+            expires_at: expiresAt,
+          });
+        }
+      }
+    }
+
     const loyalty = db.prepare('SELECT * FROM loyalty_settings WHERE id = 1').get() as any;
     const syncedCustomerTier = syncUserTierInDb(effectiveUserId);
     const tierRow = db.prepare('SELECT point_multiplier FROM membership_tiers WHERE name = ?').get(syncedCustomerTier) as { point_multiplier: number } | undefined;
     const mult = tierRow?.point_multiplier || 1.0;
     const netEligible = Math.max(0, subtotal - discountAmount - pointsDiscount);
-    const pendingPoints = Math.floor((netEligible / 10000) * (loyalty?.points_per_10k_vnd || 1) * mult);
-    if (pendingPoints > 0) {
-      db.prepare(`
-        INSERT INTO points_ledger (user_id, order_id, entry_type, points, description_vi, description_en)
-        VALUES (?, ?, 'earn_pending', ?, ?, ?)
-      `).run(
-        effectiveUserId,
-        orderId,
-        pendingPoints,
-        `Điểm chờ duyệt từ đơn hàng ${orderNumber} (Cộng chính thức khi hoàn tất)`,
-        `Pending points for order ${orderNumber} (Credited upon completion)`
-      );
+    const earnedPoints = Math.floor((netEligible / 10000) * (loyalty?.points_per_10k_vnd || 1) * mult);
+    const expDays = Math.max(30, Math.floor(Number(loyalty?.expiration_days || 365)));
+    if (earnedPoints > 0) {
+      if (initialOrderStatus === 'Completed') {
+        db.prepare(`
+          INSERT INTO points_ledger (user_id, order_id, entry_type, points, source, description_vi, description_en, expires_at)
+          VALUES (?, ?, 'earn_available', ?, 'order_cashback', ?, ?, datetime('now', ?))
+        `).run(
+          effectiveUserId,
+          orderId,
+          earnedPoints,
+          `Tích điểm hoàn tất đơn E-Voucher ${orderNumber}`,
+          `Earned points from completed E-Voucher order ${orderNumber}`,
+          `+${expDays} days`
+        );
+        db.prepare('UPDATE orders SET points_awarded = ? WHERE id = ?').run(earnedPoints, orderId);
+      } else {
+        db.prepare(`
+          INSERT INTO points_ledger (user_id, order_id, entry_type, points, source, description_vi, description_en)
+          VALUES (?, ?, 'earn_pending', ?, 'order_cashback', ?, ?)
+        `).run(
+          effectiveUserId,
+          orderId,
+          earnedPoints,
+          `Điểm chờ duyệt từ đơn hàng ${orderNumber} (Cộng chính thức khi hoàn tất)`,
+          `Pending points for order ${orderNumber} (Credited upon completion)`
+        );
+      }
     }
 
     const orderGameBonusPoints = subtotal >= 100000 ? 40 : 0;
     if (orderGameBonusPoints > 0) {
       db.prepare(`
-        INSERT INTO points_ledger (user_id, order_id, entry_type, points, description_vi, description_en)
-        VALUES (?, ?, 'earn_available', ?, ?, ?)
+        INSERT INTO points_ledger (user_id, order_id, entry_type, points, source, description_vi, description_en)
+        VALUES (?, ?, 'earn_available', ?, 'order_cashback', ?, ?)
       `).run(
         effectiveUserId,
         orderId,
         orderGameBonusPoints,
-        `Thưởng +${orderGameBonusPoints} điểm ROAR Play (đổi +2 lượt chơi 22 Mini-Game) từ đơn ${orderNumber}`,
+        `Thưởng +${orderGameBonusPoints} điểm ROAR Play (đổi +2 lượt chơi Mini-Game) từ đơn ${orderNumber}`,
         `Instant +${orderGameBonusPoints} ROAR Play bonus points (+2 Mini-Game plays) from order ${orderNumber}`
       );
     }
 
-    createUserNotification(effectiveUserId, {
-      titleVi: `Đã tiếp nhận đơn hàng ${orderNumber}`,
-      titleEn: `Order ${orderNumber} received`,
-      messageVi: `Đơn hàng trị giá ${total.toLocaleString('vi-VN')} ₫ đang chờ xác nhận.${orderGameBonusPoints > 0 ? ` Bạn được tặng ngay +${orderGameBonusPoints} điểm ROAR (+2 lượt chơi Mini-Game).` : ''}`,
-      messageEn: `Your order totaling ${total.toLocaleString('en-US')} VND is awaiting confirmation.${orderGameBonusPoints > 0 ? ` +${orderGameBonusPoints} instant ROAR Play points (+2 Mini-Game plays) credited.` : ''}`,
-      category: 'order',
-      linkUrl: '/play',
-    });
+    if (issuedDispatches.length > 0 && initialPaymentStatus === 'paid') {
+      const codeList = issuedDispatches.map((d) => d.voucher_code).join(', ');
+      createUserNotification(effectiveUserId, {
+        titleVi: `Đã kích hoạt ${issuedDispatches.length} mã E-Voucher (${orderNumber})`,
+        titleEn: `Activated ${issuedDispatches.length} E-Voucher code(s) (${orderNumber})`,
+        messageVi: `Thanh toán hoàn tất! Mã E-Voucher điện tử của bạn: ${codeList}. Bạn có thể sao chép và dùng ngay trong Ví Voucher.`,
+        messageEn: `Payment complete! Your E-Voucher code(s): ${codeList}. Ready to use in My Vouchers.`,
+        category: 'promo',
+        linkUrl: '/account?tab=vouchers',
+      });
+    } else {
+      createUserNotification(effectiveUserId, {
+        titleVi: `Đã tiếp nhận đơn hàng ${orderNumber}`,
+        titleEn: `Order ${orderNumber} received`,
+        messageVi: `Đơn hàng trị giá ${total.toLocaleString('vi-VN')} ₫ đang chờ xác nhận.${orderGameBonusPoints > 0 ? ` Bạn được tặng ngay +${orderGameBonusPoints} điểm ROAR (+2 lượt chơi Mini-Game).` : ''}`,
+        messageEn: `Your order totaling ${total.toLocaleString('en-US')} VND is awaiting confirmation.${orderGameBonusPoints > 0 ? ` +${orderGameBonusPoints} instant ROAR Play points (+2 Mini-Game plays) credited.` : ''}`,
+        category: 'order',
+        linkUrl: issuedDispatches.length > 0 ? '/account?tab=vouchers' : '/play',
+      });
+    }
+
+    const freshUserRow = db.prepare('SELECT wallet_balance_vnd FROM users WHERE id = ?').get(effectiveUserId) as any;
+    const freshPoints = getPointsSummary(effectiveUserId);
+    const freshWalletBalanceVnd = Number(freshUserRow?.wallet_balance_vnd || 0);
 
     return {
       order: {
@@ -3058,9 +3809,11 @@ app.post('/api/orders', (req: AuthedRequest, res) => {
         pointsDiscount,
         shippingFee,
         paymentStatus: initialPaymentStatus,
+        orderStatus: initialOrderStatus,
         orderBonusPoints: orderGameBonusPoints,
         paymentMethod: String(paymentMethod || 'cod'),
         customerEmail: String(customerEmail).trim().toLowerCase(),
+        walletBalanceVnd: freshWalletBalanceVnd,
         invoiceInfo: requireInvoice
           ? {
               required: true,
@@ -3071,6 +3824,9 @@ app.post('/api/orders', (req: AuthedRequest, res) => {
             }
           : { required: false },
       },
+      giftDispatches: maskGiftDispatches(issuedDispatches),
+      updatedWalletBalanceVnd: freshWalletBalanceVnd,
+      updatedPoints: freshPoints,
       membership: {
         isNewMember: customerRecord.isNewMember,
         matchedExisting: customerRecord.matchedExisting,
@@ -3134,58 +3890,22 @@ app.post('/api/orders', (req: AuthedRequest, res) => {
       // non-fatal affiliate commission hook
     }
 
-    // Trigger Referral Reward (+50,000 VND to referrer's ROAR Wallet) on referee's first order
+    // Trigger Referral Rewards: First-order +50,000 VND Wallet bonus + recurring F1 (5%–12%) & F2 (2%–5%) commission points
     try {
       const buyerEmail = String(created.order.customerEmail || '').trim().toLowerCase();
       const buyerUserId = req.authUser?.userId || created.newCustomerRecord?.id || null;
-      const pendingRef = db
-        .prepare(`
-          SELECT r.*, u.full_name AS referrer_name
-          FROM referrals r
-          JOIN users u ON u.id = r.referrer_user_id
-          WHERE r.status = 'registered'
-            AND ((? IS NOT NULL AND r.referee_user_id = ?) OR LOWER(TRIM(r.referee_email)) = ?)
-          LIMIT 1
-        `)
-        .get(buyerUserId, buyerUserId, buyerEmail) as any;
-
-      if (pendingRef && Number(pendingRef.referrer_user_id) !== Number(buyerUserId || 0)) {
-        const rewardVnd = Number(pendingRef.referrer_reward_vnd || 50000);
-        const updRef = db
-          .prepare("UPDATE referrals SET status = 'rewarded', order_id = ?, rewarded_at = datetime('now') WHERE id = ? AND status = 'registered'")
-          .run(created.order.orderId, pendingRef.id);
-        if (updRef.changes === 1) {
-          db.prepare('UPDATE users SET wallet_balance_vnd = wallet_balance_vnd + ? WHERE id = ?').run(
-            rewardVnd,
-            pendingRef.referrer_user_id
-          );
-          db.prepare(`
-            INSERT INTO wallet_transactions (user_id, tx_type, amount_vnd, bonus_vnd, bonus_pct, points_delta, note, reference_code)
-            VALUES (?, 'topup', ?, 0, 0, 50, ?, ?)
-          `).run(
-            pendingRef.referrer_user_id,
-            rewardVnd,
-            `Thưởng giới thiệu bạn bè đặt đơn đầu tiên (${created.order.orderNumber})`,
-            `REF-${created.order.orderNumber}`
-          );
-          db.prepare(`
-            INSERT INTO points_ledger (user_id, entry_type, points, description_vi, description_en)
-            VALUES (?, 'earn_available', 50, ?, ?)
-          `).run(
-            pendingRef.referrer_user_id,
-            `Thưởng +50 điểm giới thiệu đơn đầu tiên (${created.order.orderNumber})`,
-            `+50 bonus points for friend referral first order (${created.order.orderNumber})`
-          );
-          createUserNotification(pendingRef.referrer_user_id, {
-            titleVi: `Cộng +${rewardVnd.toLocaleString('vi-VN')}₫ vào Ví ROAR từ lời mời bạn bè!`,
-            titleEn: `+${rewardVnd.toLocaleString('vi-VN')} VND credited to your ROAR Wallet from referral!`,
-            messageVi: `Bạn bè của bạn vừa hoàn tất đơn đầu tiên ${created.order.orderNumber}. Hệ thống đã cộng tự động +${rewardVnd.toLocaleString('vi-VN')}₫ vào Ví ROAR & +50 điểm thưởng!`,
-            messageEn: `Your invited friend completed order ${created.order.orderNumber}. +${rewardVnd.toLocaleString('vi-VN')} VND has been added to your ROAR Wallet + 50 points!`,
-            category: 'loyalty',
-            linkUrl: '/account?tab=wallet',
-          });
-        }
-      }
+      const eligibleVnd = Math.max(
+        0,
+        Number(created.order.subtotal || 0) - Number(created.order.discountAmount || 0) - Number(created.order.pointsDiscount || 0)
+      );
+      settleReferralOrderRewards({
+        orderId: created.order.orderId,
+        orderNumber: created.order.orderNumber,
+        buyerUserId,
+        buyerEmail,
+        buyerName: String(req.body?.customerName || 'Khách ROAR').trim(),
+        eligibleVnd: eligibleVnd > 0 ? eligibleVnd : Number(created.order.total || 0),
+      });
     } catch {
       // non-fatal referral bonus hook
     }
@@ -3197,11 +3917,16 @@ app.post('/api/orders', (req: AuthedRequest, res) => {
       totalVnd: created.order.total,
       paymentMethod: created.order.paymentMethod,
       memberCode: created.membership?.memberCode,
+      giftDispatches: created.giftDispatches,
       invoiceInfo: created.order.invoiceInfo,
     });
+    scheduleSnapshotSync(db);
     res.status(201).json({
       ok: true,
       order: created.order,
+      giftDispatches: created.giftDispatches,
+      updatedWalletBalanceVnd: created.updatedWalletBalanceVnd,
+      updatedPoints: created.updatedPoints,
       membership: created.membership,
       ...(authPayload ? { auth: authPayload } : {}),
     });
@@ -3236,7 +3961,7 @@ app.post('/api/gift-vouchers/checkout', (req: AuthedRequest, res) => {
   if (!product && productSlug) {
     product = db.prepare('SELECT * FROM products WHERE slug = ?').get(String(productSlug).trim()) as any;
   }
-  if (!product || (product.sub_category !== 'Gift Voucher' && !String(product.slug || '').startsWith('gift-voucher-'))) {
+  if (!isDigitalGiftVoucherProduct(product)) {
     res.status(404).json({ error: 'Sản phẩm Gift Voucher không tồn tại' });
     return;
   }
@@ -3540,6 +4265,10 @@ app.post('/api/gift-vouchers/checkout', (req: AuthedRequest, res) => {
       });
     }
 
+    const freshWalletRow = db.prepare('SELECT wallet_balance_vnd FROM users WHERE id = ?').get(effectiveUserId) as any;
+    const freshWalletBalanceVnd = Number(freshWalletRow?.wallet_balance_vnd || 0);
+    const freshPoints = getPointsSummary(effectiveUserId);
+
     return {
       order: {
         orderId,
@@ -3549,6 +4278,7 @@ app.post('/api/gift-vouchers/checkout', (req: AuthedRequest, res) => {
         pointsDiscount,
         shippingFee: 0,
         total,
+        walletBalanceVnd: freshWalletBalanceVnd,
         paymentMethod: finalMethod,
         paymentStatus: initialPaymentStatus,
         orderStatus: initialOrderStatus,
@@ -3556,6 +4286,8 @@ app.post('/api/gift-vouchers/checkout', (req: AuthedRequest, res) => {
         customerPhone: finalSenderPhone,
       },
       dispatches: maskGiftDispatches(dispatches),
+      updatedWalletBalanceVnd: freshWalletBalanceVnd,
+      updatedPoints: freshPoints,
       membership: memberRecord
         ? {
             isNewMember,
@@ -3603,7 +4335,18 @@ app.post('/api/gift-vouchers/checkout', (req: AuthedRequest, res) => {
       totalVnd: publicPayload.order.total,
       paymentMethod: publicPayload.order.paymentMethod,
       memberCode: publicPayload.membership?.memberCode,
+      giftDispatches: publicPayload.dispatches,
     });
+    if (publicPayload.order.paymentStatus === 'paid' && Array.isArray(publicPayload.dispatches)) {
+      dispatchGiftVoucherCodesEmail({
+        orderNumber: publicPayload.order.orderNumber,
+        senderName: publicPayload.membership?.fullName || finalSenderName,
+        buyerEmail: publicPayload.order.customerEmail,
+        skipBuyerEmail: true,
+        dispatches: publicPayload.dispatches,
+      });
+    }
+    scheduleSnapshotSync(db);
     res.status(201).json({ ok: true, ...publicPayload, ...(authPayload ? { auth: authPayload } : {}) });
   } catch (err: any) {
     res.status(400).json({ error: err.message || 'Không thể khởi tạo đơn Gift Voucher.' });
@@ -4739,7 +5482,29 @@ app.patch('/api/admin/orders/:id', requirePermission('orders'), (req: AuthedRequ
 
     // Activate any digital Gift Vouchers tied to this order once payment is reconciled
     if (nextPayment === 'paid' && nextStatus !== 'Cancelled' && nextStatus !== 'Returned') {
-      db.prepare("UPDATE gift_voucher_dispatches SET status = 'active' WHERE order_id = ? AND status = 'pending_payment'").run(id);
+      const pendingVouchers = db
+        .prepare("SELECT * FROM gift_voucher_dispatches WHERE order_id = ? AND status = 'pending_payment'")
+        .all(id) as any[];
+      if (pendingVouchers.length > 0) {
+        db.prepare("UPDATE gift_voucher_dispatches SET status = 'active' WHERE order_id = ? AND status = 'pending_payment'").run(id);
+        const activatedList = pendingVouchers.map((v) => ({ ...v, status: 'active' }));
+        if (order.user_id) {
+          createUserNotification(order.user_id, {
+            titleVi: `Đã mở khóa ${activatedList.length} mã E-Voucher (${order.order_number})`,
+            titleEn: `Unlocked ${activatedList.length} E-Voucher code(s) (${order.order_number})`,
+            messageVi: `Đơn ${order.order_number} đã xác nhận thanh toán. Mã E-Voucher điện tử: ${activatedList.map((v) => v.voucher_code).join(', ')}.`,
+            messageEn: `Payment verified for ${order.order_number}. Active E-Voucher code(s): ${activatedList.map((v) => v.voucher_code).join(', ')}.`,
+            category: 'promo',
+            linkUrl: '/account?tab=vouchers',
+          });
+        }
+        dispatchGiftVoucherCodesEmail({
+          orderNumber: order.order_number,
+          senderName: order.customer_name || 'ROAR Member',
+          buyerEmail: order.customer_email,
+          dispatches: activatedList,
+        });
+      }
     }
 
     // Restock inventory + refund wallet/points + restore voucher when cancelling or returning from an active order state
@@ -4776,6 +5541,23 @@ app.patch('/api/admin/orders/:id', requirePermission('orders'), (req: AuthedRequ
         );
       }
       db.prepare('UPDATE orders SET points_awarded = ? WHERE id = ?').run(pts, order.id);
+    }
+
+    // Ensure idempotent F1/F2 referral commissions are settled when order is Paid or Completed
+    if ((nextStatus === 'Completed' || nextPayment === 'paid') && nextStatus !== 'Cancelled' && nextStatus !== 'Returned') {
+      try {
+        const netEligible = Math.max(0, Number(order.subtotal || 0) - Number(order.discount_amount || 0) - Number(order.points_discount || 0));
+        settleReferralOrderRewards({
+          orderId: order.id,
+          orderNumber: order.order_number,
+          buyerUserId: order.user_id || null,
+          buyerEmail: String(order.customer_email || ''),
+          buyerName: String(order.customer_name || 'Khách ROAR'),
+          eligibleVnd: netEligible > 0 ? netEligible : Number(order.total || 0),
+        });
+      } catch {
+        // non-fatal
+      }
     }
 
     // Automatically push bilingual notification to customer when order status or resolution changes
@@ -10278,61 +11060,113 @@ app.delete('/api/admin/roast-batches/:id', requirePermission('products'), (req: 
   res.json({ ok: true });
 });
 
-// ---------- REFERRAL PROGRAM (MỜI BẠN BÈ NHẬN QUÀ ĐÔI) ----------
+// ---------- REFERRAL PROGRAM (MỜI BẠN BÈ F1/F2 & QUÀ ĐÔI) ----------
 app.get('/api/referrals/validate/:code', (req, res) => {
-  const code = String(req.params.code || '').trim().toUpperCase();
-  const row = db
-    .prepare('SELECT full_name, referral_code FROM users WHERE UPPER(referral_code) = ?')
-    .get(code) as { full_name: string; referral_code: string } | undefined;
+  const row = findReferrerByCode(String(req.params.code || ''));
   if (!row) {
     res.status(404).json({ valid: false });
     return;
   }
+  const policy = getReferralPolicyFromDb();
   const parts = String(row.full_name || 'Thành viên ROAR').trim().split(/\s+/);
   const maskedName = parts.length > 1 ? `${parts[0]} ${parts[parts.length - 1]}` : parts[0];
   res.json({
     valid: true,
     referralCode: row.referral_code,
+    memberCode: row.member_code,
     referrerName: maskedName,
     discountVnd: 50000,
     voucherCode: 'ROARREF50K',
+    signupBonusRefereePts: policy.signupBonusRefereePts,
   });
 });
 
 app.get('/api/account/referral', requireAuth, (req: AuthedRequest, res) => {
-  let u = db.prepare('SELECT id, member_code, referral_code FROM users WHERE id = ?').get(req.authUser!.userId) as any;
+  const userId = req.authUser!.userId;
+  let u = db
+    .prepare('SELECT id, member_code, referral_code, tier, referred_by_user_id FROM users WHERE id = ?')
+    .get(userId) as any;
   if (u && !u.referral_code) {
     const newCode = `ROAR-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
     db.prepare('UPDATE users SET referral_code = ? WHERE id = ?').run(newCode, u.id);
     u.referral_code = newCode;
   }
-  const list = db
+
+  const policy = getReferralPolicyFromDb();
+  const syncedTier = syncUserTierInDb(userId);
+
+  const f1List = db
     .prepare(`
-      SELECT r.id, r.referee_email, r.status, r.referrer_reward_vnd, r.created_at, r.rewarded_at,
-             COALESCE(u2.full_name, r.referee_email) AS referee_name
+      SELECT r.*,
+             COALESCE(u2.full_name, r.referee_email) AS referee_name,
+             COALESCE(u2.member_code, '') AS referee_member_code
       FROM referrals r
       LEFT JOIN users u2 ON u2.id = r.referee_user_id
       WHERE r.referrer_user_id = ?
       ORDER BY r.id DESC
-      LIMIT 50
+      LIMIT 100
     `)
-    .all(req.authUser!.userId) as any[];
+    .all(userId) as any[];
 
-  const rewardedCount = list.filter((x) => x.status === 'rewarded').length;
-  const totalEarnedVnd = list
+  const f2List = db
+    .prepare(`
+      SELECT r.*,
+             COALESCE(u1.full_name, '') AS referrer_name,
+             COALESCE(u1.member_code, '') AS referrer_member_code,
+             COALESCE(u2.full_name, r.referee_email) AS referee_name,
+             COALESCE(u2.member_code, '') AS referee_member_code
+      FROM referrals r
+      LEFT JOIN users u1 ON u1.id = r.referrer_user_id
+      LEFT JOIN users u2 ON u2.id = r.referee_user_id
+      WHERE r.parent_f2_user_id = ?
+      ORDER BY r.id DESC
+      LIMIT 100
+    `)
+    .all(userId) as any[];
+
+  const referredByRow = db
+    .prepare(`
+      SELECT r.referral_code, r.created_at, u.full_name AS referrer_name, u.member_code AS referrer_member_code
+      FROM referrals r
+      JOIN users u ON u.id = r.referrer_user_id
+      WHERE r.referee_user_id = ?
+      LIMIT 1
+    `)
+    .get(userId) as any;
+
+  const rewardedCount = f1List.filter((x) => x.status === 'rewarded').length;
+  const activeF1Count = f1List.filter((x) => x.status === 'active' || x.status === 'rewarded' || Number(x.orders_count || 0) > 0).length;
+  const totalEarnedVnd = f1List
     .filter((x) => x.status === 'rewarded')
     .reduce((sum, x) => sum + Number(x.referrer_reward_vnd || 0), 0);
+  const totalF1Points = f1List.reduce((sum, x) => sum + Number(x.f1_commission_points || 0), 0);
+  const totalF2Points = f2List.reduce((sum, x) => sum + Number(x.f2_commission_points || 0), 0);
+  const f2Level = calculateF2CommissionRate(activeF1Count, syncedTier, policy);
+  const cashbackPct = calculateMembershipCashbackRate(syncedTier, policy);
 
   res.json({
     referralCode: u?.referral_code || '',
+    memberCode: u?.member_code || '',
     sharePath: `/account?ref=${encodeURIComponent(u?.referral_code || '')}`,
     rewardPerOrderVnd: 50000,
     friendDiscountVnd: 50000,
     friendVoucherCode: 'ROARREF50K',
-    totalInvited: list.length,
+    totalInvited: f1List.length,
+    totalF1Invited: f1List.length,
+    activeF1Count,
+    totalF2Invited: f2List.length,
     rewardedCount,
     totalEarnedVnd,
-    referrals: list,
+    totalF1Points,
+    totalF2Points,
+    totalCommissionPoints: totalF1Points + totalF2Points,
+    f2Level,
+    cashbackPct,
+    policy,
+    referredBy: referredByRow || null,
+    referrals: f1List,
+    f1Referrals: f1List,
+    f2Referrals: f2List,
   });
 });
 
@@ -10343,6 +11177,7 @@ app.get('/api/games/referral-leaderboard', (_req, res) => {
         SELECT u.full_name, COUNT(r.id) AS invites
         FROM referrals r
         JOIN users u ON u.id = r.referrer_user_id
+        WHERE r.status != 'flagged'
         GROUP BY r.referrer_user_id
         ORDER BY invites DESC
         LIMIT 5
@@ -10374,10 +11209,7 @@ app.post('/api/games/referral-boost', (req: AuthedRequest, res) => {
     return;
   }
 
-  const referrer = db
-    .prepare('SELECT id, full_name, referral_code FROM users WHERE UPPER(referral_code) = ?')
-    .get(code) as { id: number; full_name: string; referral_code: string } | undefined;
-
+  const referrer = findReferrerByCode(code);
   if (!referrer) {
     res.status(404).json({ error: 'Không tìm thấy mã giới thiệu này trên hệ thống ROAR.' });
     return;
@@ -10407,63 +11239,234 @@ app.post('/api/games/referral-boost', (req: AuthedRequest, res) => {
     return;
   }
 
-  const me = db.prepare('SELECT email FROM users WHERE id = ?').get(userId) as { email: string } | undefined;
-  db.transaction(() => {
-    db.prepare(`
-      INSERT INTO referrals (referrer_user_id, referee_user_id, referee_email, referral_code, status, referrer_reward_vnd, created_at)
-      VALUES (?, ?, ?, ?, 'registered', 50000, datetime('now'))
-    `).run(referrer.id, userId, me?.email || '', referrer.referral_code);
+  const me = db.prepare('SELECT email, full_name, phone FROM users WHERE id = ?').get(userId) as
+    | { email: string; full_name: string; phone: string }
+    | undefined;
+  if (
+    me &&
+    ((me.email && String(me.email).trim().toLowerCase() === String(referrer.email || '').trim().toLowerCase()) ||
+      (me.phone &&
+        String(me.phone).trim().replace(/\s+/g, '').length >= 8 &&
+        String(me.phone).trim().replace(/\s+/g, '') === String(referrer.phone || '').trim().replace(/\s+/g, '')))
+  ) {
+    res.status(400).json({ error: 'Hệ thống chống gian lận không cho phép tự giới thiệu cùng thông tin tài khoản.' });
+    return;
+  }
 
-    db.prepare(`
-      INSERT INTO points_ledger (user_id, order_id, entry_type, points, description_vi, description_en)
-      VALUES (?, NULL, 'earn', 25, ?, ?)
-    `).run(userId, `Quà nhập mã giới thiệu cộng đồng ${referrer.referral_code}`, `Community referral welcome bonus (${referrer.referral_code})`);
-
-    db.prepare(`
-      INSERT INTO points_ledger (user_id, order_id, entry_type, points, description_vi, description_en)
-      VALUES (?, NULL, 'earn', 25, ?, ?)
-    `).run(referrer.id, 'Thưởng mời bạn mới tham gia ROAR Games', 'Bonus for inviting a friend to ROAR Games');
+  const { referrerBonusPts, refereeBonusPts } = db.transaction(() => {
+    const out = linkNewUserReferral({
+      referrer,
+      refereeUserId: userId,
+      refereeEmail: me?.email || '',
+      refereeName: me?.full_name || me?.email || 'Thành viên ROAR',
+      refereePhone: me?.phone || '',
+      sourceNoteVi: `Quà kết nối mã giới thiệu ${referrer.referral_code} từ ${referrer.full_name}`,
+      sourceNoteEn: `Referral code welcome bonus (${referrer.referral_code}) from ${referrer.full_name}`,
+    });
 
     createUserNotification(userId, {
-      titleVi: `Kết nối mã giới thiệu ${referrer.referral_code} (+25 điểm)!`,
-      titleEn: `Referral Code ${referrer.referral_code} Linked (+25 pts)!`,
-      messageVi: `Bạn vừa nhận +25 điểm ROAR & mở khóa mã ưu đãi ROARREF50K giảm 50.000₫ cho đơn hàng đầu tiên.`,
-      messageEn: `You earned +25 ROAR points & unlocked ROARREF50K (50,000 VND OFF first order).`,
+      titleVi: `Kết nối mã giới thiệu ${referrer.referral_code} (+${out.refereeBonusPts} điểm)!`,
+      titleEn: `Referral Code ${referrer.referral_code} Linked (+${out.refereeBonusPts} pts)!`,
+      messageVi: `Bạn vừa nhận +${out.refereeBonusPts} điểm ROAR & mở khóa mã ưu đãi ROARREF50K giảm 50.000₫ cho đơn hàng đầu tiên.`,
+      messageEn: `You earned +${out.refereeBonusPts} ROAR points & unlocked ROARREF50K (50,000 VND OFF first order).`,
       category: 'loyalty',
       linkUrl: '/account?tab=rewards',
     });
 
-    createUserNotification(referrer.id, {
-      titleVi: `Bạn bè vừa nhập mã giới thiệu của bạn (+25 điểm)!`,
-      titleEn: `A Friend Linked Your Referral Code (+25 pts)!`,
-      messageVi: `Thành viên ${me?.email || 'mới'} vừa kết nối mã mời ${referrer.referral_code}. Bạn được cộng ngay +25 điểm ROAR!`,
-      messageEn: `Member ${me?.email || ''} joined via your code ${referrer.referral_code}. You earned +25 ROAR points!`,
-      category: 'loyalty',
-      linkUrl: '/account?tab=dashboard',
-    });
+    return out;
   })();
 
+  scheduleSnapshotSync(db);
   res.json({
     ok: true,
     voucherCode: 'ROARREF50K',
-    bonusPoints: 25,
-    message: `Kết nối thành công với mã ${referrer.referral_code}! Cả hai bạn đều nhận +25 điểm ROAR & mở khóa Voucher ROARREF50K (-50.000₫).`,
+    bonusPoints: refereeBonusPts,
+    referrerBonusPoints: referrerBonusPts,
+    message: `Kết nối thành công với mã ${referrer.referral_code}! Bạn nhận +${refereeBonusPts} điểm ROAR, người mời nhận +${referrerBonusPts} điểm & mở khóa Voucher ROARREF50K (-50.000₫).`,
   });
 });
 
-app.get('/api/admin/referrals', requirePermission('customers'), (_req, res) => {
+app.get('/api/admin/referrals', requirePermission('customers', 'promotions'), (_req, res) => {
   const rows = db
     .prepare(`
-      SELECT r.*, u1.full_name AS referrer_name, u1.email AS referrer_email,
-             COALESCE(u2.full_name, r.referee_email) AS referee_name
+      SELECT r.*,
+             u1.full_name AS referrer_name, u1.email AS referrer_email, u1.member_code AS referrer_member_code,
+             COALESCE(u2.full_name, r.referee_email) AS referee_name,
+             COALESCE(u2.member_code, '') AS referee_member_code,
+             u3.member_code AS parent_f2_member_code, u3.full_name AS parent_f2_name
       FROM referrals r
       JOIN users u1 ON u1.id = r.referrer_user_id
       LEFT JOIN users u2 ON u2.id = r.referee_user_id
+      LEFT JOIN users u3 ON u3.id = r.parent_f2_user_id
       ORDER BY r.id DESC
-      LIMIT 100
+      LIMIT 200
     `)
-    .all();
-  res.json({ referrals: rows });
+    .all() as any[];
+
+  const policy = getReferralPolicyFromDb();
+  const stats = {
+    totalLinks: rows.length,
+    activeLinks: rows.filter((r) => r.status === 'active' || r.status === 'rewarded').length,
+    f2ChainLinks: rows.filter((r) => Boolean(r.parent_f2_user_id)).length,
+    totalF1Points: rows.reduce((s, r) => s + Number(r.f1_commission_points || 0), 0),
+    totalF2Points: rows.reduce((s, r) => s + Number(r.f2_commission_points || 0), 0),
+    totalReferralGmv: rows.reduce((s, r) => s + Number(r.total_spend_vnd || 0), 0),
+  };
+
+  res.json({ referrals: rows, policy, stats });
+});
+
+app.patch('/api/admin/referrals/:id', requirePermission('customers', 'promotions'), (req: AuthedRequest, res) => {
+  const id = Number(req.params.id);
+  const status = String(req.body?.status || '').trim();
+  if (!['registered', 'active', 'rewarded', 'flagged'].includes(status)) {
+    res.status(400).json({ error: 'Trạng thái liên kết giới thiệu không hợp lệ.' });
+    return;
+  }
+  const existing = db.prepare('SELECT id, status FROM referrals WHERE id = ?').get(id) as any;
+  if (!existing) {
+    res.status(404).json({ error: 'Không tìm thấy liên kết giới thiệu.' });
+    return;
+  }
+  db.prepare('UPDATE referrals SET status = ? WHERE id = ?').run(status, id);
+  logAudit(req.authUser!.userId, req.authUser!.email, 'UPDATE_REFERRAL_STATUS', 'referrals', id, {
+    prevStatus: existing.status,
+    nextStatus: status,
+  });
+  scheduleSnapshotSync(db);
+  res.json({ ok: true, id, status });
+});
+
+app.get('/api/admin/referral-policy', requirePermission('customers', 'promotions', 'settings'), (_req, res) => {
+  res.json({ policy: getReferralPolicyFromDb() });
+});
+
+app.patch('/api/admin/referral-policy', requirePermission('customers', 'promotions', 'settings'), (req: AuthedRequest, res) => {
+  const saved = saveReferralPolicyToDb(req.body || {});
+  logAudit(req.authUser!.userId, req.authUser!.email, 'UPDATE_REFERRAL_POLICY', 'site_settings', 0, {
+    f1Brackets: saved.f1Brackets,
+    f2Brackets: saved.f2Brackets,
+    signupBonusReferrerPts: saved.signupBonusReferrerPts,
+    signupBonusRefereePts: saved.signupBonusRefereePts,
+  });
+  scheduleSnapshotSync(db);
+  res.json({ ok: true, policy: saved });
+});
+
+app.get('/api/admin/points-ledger', requirePermission('customers', 'promotions', 'orders'), (req, res) => {
+  const sourceFilter = String(req.query.source || 'all').trim();
+  const q = String(req.query.q || '').trim().toLowerCase();
+
+  const rawRows = db
+    .prepare(`
+      SELECT pl.*, u.full_name AS user_name, u.email AS user_email, u.member_code, o.order_number
+      FROM points_ledger pl
+      JOIN users u ON u.id = pl.user_id
+      LEFT JOIN orders o ON o.id = pl.order_id
+      ORDER BY pl.id DESC
+      LIMIT 300
+    `)
+    .all() as any[];
+
+  const policy = getReferralPolicyFromDb();
+  const enrichedAll = rawRows.map((r) => {
+    const inferredSource = inferPointsLedgerSource(r);
+    const signedPts =
+      r.entry_type === 'redeem' || r.entry_type === 'reverse' || r.entry_type === 'expire'
+        ? -Math.abs(Number(r.points || 0))
+        : Number(r.points || 0);
+    return {
+      ...r,
+      source: inferredSource,
+      points: signedPts,
+      vnd_equivalent: Math.abs(signedPts) * (policy.vndPerPoint || 100),
+    };
+  });
+
+  const filtered = enrichedAll.filter((r) => {
+    if (sourceFilter && sourceFilter !== 'all' && r.source !== sourceFilter) return false;
+    if (q) {
+      const hay = `${r.user_name || ''} ${r.user_email || ''} ${r.member_code || ''} ${r.order_number || ''} ${r.description_vi || ''} ${r.description_en || ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const summary = {
+    totalEarned: enrichedAll.filter((r) => r.points > 0).reduce((s, r) => s + r.points, 0),
+    totalRedeemed: enrichedAll.filter((r) => r.points < 0).reduce((s, r) => s + Math.abs(r.points), 0),
+    totalF1F2: enrichedAll
+      .filter((r) => r.source === 'referral_f1' || r.source === 'referral_f2' || r.source === 'referral_signup')
+      .reduce((s, r) => s + Math.max(0, r.points), 0),
+    totalGamesAndCheckin: enrichedAll
+      .filter((r) => r.source === 'game_reward' || r.source === 'daily_checkin')
+      .reduce((s, r) => s + Math.max(0, r.points), 0),
+  };
+
+  const memberRows = db
+    .prepare('SELECT id, full_name, email, member_code, tier FROM users ORDER BY id DESC LIMIT 120')
+    .all() as any[];
+  const members = memberRows.map((m) => ({
+    ...m,
+    points: getPointsSummary(m.id).available,
+  }));
+
+  res.json({ ledger: filtered.slice(0, 200), summary, members });
+});
+
+app.post('/api/admin/points-ledger/adjust', requirePermission('customers', 'promotions'), (req: AuthedRequest, res) => {
+  const userId = Number(req.body?.userId || 0);
+  const points = Math.round(Number(req.body?.points || 0));
+  const source = String(req.body?.source || 'admin_adjust').trim().slice(0, 40) || 'admin_adjust';
+  const description = String(req.body?.description || '').trim().slice(0, 240);
+
+  if (!userId || !Number.isFinite(points) || points === 0) {
+    res.status(400).json({ error: 'Vui lòng chọn thành viên và nhập số điểm khác 0.' });
+    return;
+  }
+  const target = db.prepare('SELECT id, full_name, email FROM users WHERE id = ?').get(userId) as any;
+  if (!target) {
+    res.status(404).json({ error: 'Không tìm thấy thành viên.' });
+    return;
+  }
+
+  const policy = getReferralPolicyFromDb();
+  const expDays = Math.max(30, Math.round(Number(policy.pointExpiryDays || 90)));
+
+  const newBalance = db.transaction(() => {
+    db.prepare(`
+      INSERT INTO points_ledger (user_id, order_id, entry_type, points, source, description_vi, description_en, expires_at)
+      VALUES (?, NULL, 'admin_adjustment', ?, ?, ?, ?, datetime('now', ?))
+    `).run(
+      userId,
+      points,
+      source,
+      description || `Admin điều chỉnh ${points > 0 ? `+${points}` : points} điểm ROAR`,
+      description || `Admin adjusted ${points > 0 ? `+${points}` : points} ROAR points`,
+      `+${expDays} days`
+    );
+
+    createUserNotification(userId, {
+      category: 'loyalty',
+      titleVi: `Sổ Điểm ROAR cập nhật (${points > 0 ? `+${points}` : points} điểm)`,
+      titleEn: `ROAR Points Updated (${points > 0 ? `+${points}` : points} pts)`,
+      messageVi: description || `Quản trị viên đã cập nhật ${points > 0 ? `+${points}` : points} điểm vào tài khoản thành viên của bạn.`,
+      messageEn: description || `An administrator adjusted your balance by ${points > 0 ? `+${points}` : points} ROAR points.`,
+      linkUrl: '/account?tab=rewards',
+    });
+
+    logAudit(req.authUser!.userId, req.authUser!.email, 'ADMIN_POINTS_LEDGER_ADJUST', 'points_ledger', userId, {
+      points,
+      source,
+      description,
+    });
+
+    syncUserTierInDb(userId);
+    return getPointsSummary(userId).available;
+  })();
+
+  scheduleSnapshotSync(db);
+  res.json({ ok: true, userId, points, newBalance });
 });
 
 // ---------- INTERACTIVE GIFT UNBOXING (MỞ QUÀ TẶNG TƯƠNG TÁC) ----------
@@ -10625,8 +11628,8 @@ const DAILY_QUEST_CATALOG = [
     points: 10,
     titleVi: 'Chơi 1 ván game tại ROAR Play & Win',
     titleEn: 'Play 1 round at ROAR Play & Win',
-    descVi: 'Trải nghiệm bất kỳ trò chơi nào trong 74 game ROAR để nhận điểm & dấu hộ chiếu.',
-    descEn: 'Enjoy any of our 74 ROAR games to earn points & a passport stamp.',
+    descVi: 'Trải nghiệm bất kỳ trò chơi nào trong 79 game ROAR để nhận điểm & dấu hộ chiếu.',
+    descEn: 'Enjoy any of our 79 ROAR games to earn points & a passport stamp.',
     ctaPath: '/play',
   },
   {
@@ -10848,6 +11851,11 @@ app.post('/api/quests/claim-passport', requireAuth, (req: AuthedRequest, res) =>
 
 // ---------- LIVE CAFE MINI-TOURNAMENT QR ARENA ----------
 const ARENA_ALLOWED_GAMES = new Set([
+  'roaroanquan',
+  'roarludo',
+  'roardripdraw',
+  'roarespressopipe',
+  'roarothello',
   'roarsuika',
   'roarpenalty',
   'roarnutsort',

@@ -147,6 +147,11 @@ const RAW_GAME_THEMES: RawThemeDef[] = [
   ['roarnutsort', 'Phân Loại Hạt Cao Nguyên', 'Gourmet Nut Rhythm', 'Acoustic Groove', 121, 64, 'pentatonic', 'triangle', 'chill', '#D97706'],
   ['roardarts', 'Phi Tiêu Hồng Tâm', 'Bullseye Dart Focus', 'Pub Rock Synth', 130, 59, 'mixolydian', 'square', 'four_floor', '#F43F5E'],
   ['roarrhythmchef', 'Bếp Trưởng Nhịp Điệu', 'Rhythm Chef Kitchen', 'Electro Swing', 144, 65, 'major', 'triangle', 'latin', '#F59E0B'],
+  ['roaroanquan', 'Âm Vang Đá Bazan', 'Highland Mancala Chimes', 'Folk Pentatonic', 118, 62, 'pentatonic', 'triangle', 'chill', '#C6A667'],
+  ['roarludo', 'Kỵ Sĩ Tứ Linh Hoàng Gia', 'Royal Mascots Ludo Fanfare', 'Festive Brass Pop', 134, 64, 'major', 'sawtooth', 'march', '#F59E0B'],
+  ['roardripdraw', 'Giọt Phin Sáng Tạo', 'Golden Drip Physics Groove', 'Lo-Fi Bossa', 114, 60, 'lydian', 'sine', 'chill', '#10B981'],
+  ['roarespressopipe', 'Áp Suất 9 Bar Đồng Thau', '9-Bar Copper Steam Groove', 'Steampunk Funk', 128, 58, 'dorian', 'square', 'four_floor', '#EA580C'],
+  ['roarothello', 'Bàn Cờ Bazan Chiến Lược', 'Basalt Reversi Duel', 'Tactical Chillhop', 122, 57, 'harmonic', 'triangle', 'halftime', '#EAB308'],
 ];
 
 export const GAME_THEME_CATALOG: Record<GameKey, GameThemeSpec> = RAW_GAME_THEMES.reduce(

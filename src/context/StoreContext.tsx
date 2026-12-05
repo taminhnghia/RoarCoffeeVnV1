@@ -99,6 +99,7 @@ export interface AuthUser {
   adminRole?: string;
   adminPermissions?: string[];
   memberCode: string;
+  referralCode?: string;
   tier: string;
   emailVerified: boolean;
   totpEnabled?: boolean;
@@ -229,6 +230,7 @@ interface StoreContextValue {
   user: AuthUser | null;
   authToken: string | null;
   setAuthSession: (user: AuthUser | null, token?: string | null) => void;
+  patchUser: (partial: Partial<AuthUser>) => void;
   clearAuthSession: () => void;
   apiFetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
   refreshUser: () => Promise<void>;
@@ -395,7 +397,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         if (shouldNotifyChange && response.ok && typeof window !== 'undefined') {
           window.setTimeout(() => {
             window.dispatchEvent(new CustomEvent('roar:notifications-updated', { detail: { url: urlStr } }));
-          }, 80);
+            if (
+              urlStr.includes('/api/wallet') ||
+              urlStr.includes('/api/orders') ||
+              urlStr.includes('/api/gift-vouchers')
+            ) {
+              window.dispatchEvent(new CustomEvent('roar:wallet-updated', { detail: { url: urlStr } }));
+              window.dispatchEvent(new CustomEvent('roar:vouchers-updated', { detail: { url: urlStr } }));
+            }
+          }, 20);
         }
         return response;
       };
@@ -429,6 +439,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setAuthToken(token);
       safeSetStorage('roar_auth_token', token);
     }
+  }, []);
+
+  const patchUser = useCallback((partial: Partial<AuthUser>) => {
+    setUser((prev) => (prev ? { ...prev, ...partial } : prev));
   }, []);
 
   const clearAuthSession = useCallback(() => {
@@ -556,6 +570,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     refreshUser();
     refreshBootstrap();
     refreshVcbRate(false);
+    if (typeof window !== 'undefined') {
+      const refParam = new URLSearchParams(window.location.search).get('ref');
+      if (refParam && refParam.trim().length >= 4) {
+        safeSetStorage('roar_pending_ref', refParam.trim().toUpperCase());
+      }
+    }
   }, [refreshUser, refreshBootstrap, refreshVcbRate]);
 
   useEffect(() => {
@@ -755,6 +775,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         user,
         authToken,
         setAuthSession,
+        patchUser,
         clearAuthSession,
         apiFetch,
         refreshUser,

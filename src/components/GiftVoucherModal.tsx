@@ -227,7 +227,7 @@ export const GiftVoucherModal: React.FC<GiftVoucherModalProps> = ({
   onClose,
 }) => {
   const { lang, t, localePath } = useI18n();
-  const { user, apiFetch, formatPrice, refreshUser, setAuthSession, showToast } = useStore();
+  const { user, apiFetch, formatPrice, refreshUser, setAuthSession, patchUser, showToast } = useStore();
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(initialProduct);
@@ -541,7 +541,25 @@ export const GiftVoucherModal: React.FC<GiftVoucherModalProps> = ({
       if (d.auth?.user && d.auth?.token) {
         setAuthSession(d.auth.user, d.auth.token);
       } else if (user) {
-        await refreshUser();
+        const nextBal =
+          typeof d.updatedWalletBalanceVnd === 'number'
+            ? d.updatedWalletBalanceVnd
+            : typeof d.order?.walletBalanceVnd === 'number'
+              ? d.order.walletBalanceVnd
+              : undefined;
+        const patch: Record<string, any> = {};
+        if (nextBal !== undefined) patch.walletBalanceVnd = nextBal;
+        if (d.updatedPoints && typeof d.updatedPoints === 'object') patch.points = d.updatedPoints;
+        if (Object.keys(patch).length > 0) patchUser(patch);
+        void refreshUser();
+      }
+      if (d.order?.paymentStatus === 'paid') {
+        showToast(
+          t(
+            `Thanh toán thành công! Đã cấp ngay ${Array.isArray(d.dispatches) ? d.dispatches.length : 1} mã E-Voucher điện tử.`,
+            `Payment complete! Issued ${Array.isArray(d.dispatches) ? d.dispatches.length : 1} active E-Voucher code(s).`
+          )
+        );
       }
       if (d.order?.paymentStatus === 'paid' && d.membership?.isNewMember) {
         setShowNewMemberPopup(true);
@@ -1237,7 +1255,7 @@ export const GiftVoucherModal: React.FC<GiftVoucherModalProps> = ({
                 {/* CASE 1: Payment Paid Immediately (ROAR Wallet / Points / Reconciled) */}
                 {checkoutResult.order.paymentStatus === 'paid' ? (
                   <>
-                    <div className="p-4 rounded-xl bg-[#00552B]/10 dark:bg-[#00552B]/30 border border-[#00552B]/30 text-center space-y-1.5">
+                    <div className="p-4 rounded-xl bg-[#00552B]/10 dark:bg-[#00552B]/30 border border-[#00552B]/30 text-center space-y-2">
                       <div className="w-10 h-10 rounded-full bg-[#00552B] text-white flex items-center justify-center mx-auto">
                         <CheckCircle2 className="w-5 h-5" />
                       </div>
@@ -1246,10 +1264,20 @@ export const GiftVoucherModal: React.FC<GiftVoucherModalProps> = ({
                       </h4>
                       <p className="text-xs text-[#202020]/80 dark:text-[#F1EFEA]/80 max-w-md mx-auto leading-relaxed">
                         {t(
-                          `Đơn ${checkoutResult.order.orderNumber} đã thanh toán thành công. Mã E-Voucher đã kích hoạt và sẵn sàng gửi qua ${deliveryChannel === 'email' ? 'Email' : 'SMS / Zalo'}.`,
-                          `Order ${checkoutResult.order.orderNumber} is paid. All E-Voucher codes below are active via ${deliveryChannel === 'email' ? 'Email' : 'SMS / Zalo'}.`
+                          `Đơn ${checkoutResult.order.orderNumber} đã thanh toán thành công. Mã E-Voucher điện tử đã lưu ngay vào Ví Voucher & Hộp thư Thông báo của bạn, sẵn sàng dùng hoặc gửi qua ${deliveryChannel === 'email' ? 'Email' : 'SMS / Zalo'}.`,
+                          `Order ${checkoutResult.order.orderNumber} is paid. All E-Voucher codes are saved in My Vouchers & Notifications and ready to redeem or share via ${deliveryChannel === 'email' ? 'Email' : 'SMS / Zalo'}.`
                         )}
                       </p>
+                      <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                        <Link
+                          to={localePath('/account?tab=vouchers')}
+                          onClick={onClose}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#00552B] hover:bg-[#003D25] text-white text-[11px] font-bold"
+                        >
+                          <Gift className="w-3.5 h-3.5" />
+                          <span>{t('Mở Ví Voucher của tôi →', 'Open My Voucher Wallet →')}</span>
+                        </Link>
+                      </div>
                     </div>
 
                     <div className="space-y-2.5">

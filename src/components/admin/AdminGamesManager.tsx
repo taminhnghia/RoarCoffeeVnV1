@@ -110,6 +110,11 @@ const GAME_LABELS: Record<GameKey, string> = {
   roarnutsort: 'ROAR Nut & Cacao Sort · Rót Tầng Hạt & Cacao',
   roardarts: 'ROAR Dart Master 501 · Phi Tiêu Hoàng Gia',
   roarrhythmchef: 'ROAR Rhythm Chef · Đứng Quầy Cà Phê & Hạt',
+  roaroanquan: 'ROAR Ô Ăn Quan Cao Nguyên · Đấu AI 3 Cấp',
+  roarludo: 'ROAR Cờ Cá Ngựa Hoàng Gia · Ludo 4 Linh Vật',
+  roardripdraw: 'ROAR Drip Draw · Vẽ Đường Dẫn Cốt Phin',
+  roarespressopipe: 'ROAR Espresso Pipe · Nối Ống Chiết Xuất',
+  roarothello: 'ROAR Cờ Lật Bazan · Othello 8×8',
 };
 
 const REWARD_TYPE_LABELS: Record<GameRewardType, string> = {
